@@ -1,3 +1,21 @@
 spring:
   application:
     name: sol-um
+  datasource:
+    url: ${SOLUM_DB_URL:jdbc:mysql://localhost:3306/solum}
+    username: ${SOLUM_DB_USERNAME:solum}
+    password: ${SOLUM_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  web:
+    error:
+      include-message: never
+
+solum:
+  auth:
+    # 32바이트 이상의 임의 값을 환경 변수로 주어야 합니다. 저장소에 적지 않습니다.
+    jwt-secret: ${SOLUM_JWT_SECRET}

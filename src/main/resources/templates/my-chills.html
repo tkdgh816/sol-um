@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('내가 남긴 소름 · 솔음')}"></head>
+<body>
+<header th:replace="~{layout :: top}"></header>
+<main>
+  <h1>내가 남긴 소름</h1>
+  <p id="toast" class="toast" role="status" aria-live="polite"></p>
+  <div id="tracks"></div>
+  <section id="detail" hidden>
+    <h2 id="detail-title"></h2>
+    <div class="line">
+      <label class="filter">정렬
+        <select id="sort">
+          <option value="position">재생순</option>
+          <option value="recent">최근 남긴 순</option>
+        </select>
+      </label>
+      <label><input id="empty-only" type="checkbox"> 포인트 없는 소름만</label>
+    </div>
+    <div id="chills"></div>
+  </section>
+</main>
+<script type="module" th:src="@{/js/mine.js}"></script>
+</body>
+</html>

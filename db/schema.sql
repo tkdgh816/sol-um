@@ -1,0 +1,128 @@
+-- MySQL 8용 테이블입니다. 서버는 테이블을 만들지 않으므로 서버를 쓰기 전에 직접 실행합니다.
+--   mysql -u <사용자> -p <데이터베이스> < db/schema.sql
+-- 이미 있는 테이블은 건너뜁니다. 일시는 UTC로 저장합니다.
+CREATE TABLE IF NOT EXISTS members (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    provider VARCHAR(16) NOT NULL,
+    provider_user_id VARCHAR(255) NOT NULL,
+    nickname VARCHAR(20) NOT NULL,
+    nickname_key VARCHAR(20) NOT NULL,
+    created_at DATETIME(3) NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_members_account UNIQUE (provider, provider_user_id),
+    CONSTRAINT uq_members_nickname UNIQUE (nickname_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS albums (
+    id BIGINT NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    title_key VARCHAR(255) NOT NULL,
+    artist_label VARCHAR(255) NOT NULL,
+    search_text TEXT NOT NULL,
+    release_date VARCHAR(10) NOT NULL,
+    track_count INT NOT NULL,
+    cover_video_id VARCHAR(64) NOT NULL,
+    PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS album_tracks (
+    id BIGINT NOT NULL,
+    album_id BIGINT NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    title_key VARCHAR(255) NOT NULL,
+    artist_credit VARCHAR(255) NOT NULL,
+    search_text TEXT NOT NULL,
+    release_date VARCHAR(10) NOT NULL,
+    youtube_video_id VARCHAR(64) NOT NULL,
+    PRIMARY KEY (id),
+    INDEX ix_album_tracks_album (album_id),
+    CONSTRAINT fk_album_tracks_album FOREIGN KEY (album_id) REFERENCES albums (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- client_key는 화면이 소름을 남길 때 만든 값입니다. 같은 소름을 여러 번 보내도 한 번만 저장합니다.
+CREATE TABLE IF NOT EXISTS chills (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    client_key VARCHAR(36) NOT NULL,
+    member_id BIGINT NOT NULL,
+    album_track_id BIGINT NOT NULL,
+    position_ms INT NOT NULL,
+    marked_at DATETIME(3) NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_chills_client_key UNIQUE (client_key),
+    INDEX ix_chills_member_track (member_id, album_track_id, position_ms, marked_at, id),
+    INDEX ix_chills_track_position (album_track_id, position_ms, id),
+    CONSTRAINT ck_chills_position CHECK (position_ms >= 0),
+    CONSTRAINT fk_chills_member FOREIGN KEY (member_id) REFERENCES members (id),
+    CONSTRAINT fk_chills_album_track FOREIGN KEY (album_track_id) REFERENCES album_tracks (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS chill_points (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    chill_id BIGINT NOT NULL,
+    sentiment VARCHAR(16) NOT NULL,
+    music_element VARCHAR(16) NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_chill_points_selection UNIQUE (chill_id, sentiment, music_element),
+    CONSTRAINT fk_chill_points_chill FOREIGN KEY (chill_id) REFERENCES chills (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- body_version은 글을 수정할 때만 올립니다. 공감은 이 값을 바꾸지 않습니다.
+CREATE TABLE IF NOT EXISTS impressions (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    chill_id BIGINT NOT NULL,
+    body TEXT NOT NULL,
+    body_version INT NOT NULL,
+    hidden BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at DATETIME(3) NOT NULL,
+    PRIMARY KEY (id),
+    INDEX ix_impressions_chill (chill_id),
+    CONSTRAINT fk_impressions_chill FOREIGN KEY (chill_id) REFERENCES chills (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS impression_points (
+    impression_id BIGINT NOT NULL,
+    chill_point_id BIGINT NOT NULL,
+    PRIMARY KEY (impression_id, chill_point_id),
+    CONSTRAINT fk_impression_points_impression FOREIGN KEY (impression_id) REFERENCES impressions (id),
+    CONSTRAINT fk_impression_points_point FOREIGN KEY (chill_point_id) REFERENCES chill_points (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- 갱신 토큰은 해시만 저장합니다.
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    member_id BIGINT NOT NULL,
+    token_hash CHAR(64) NOT NULL,
+    expires_at DATETIME(3) NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_refresh_tokens_hash UNIQUE (token_hash),
+    INDEX ix_refresh_tokens_member (member_id, expires_at),
+    CONSTRAINT fk_refresh_tokens_member FOREIGN KEY (member_id) REFERENCES members (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS impression_agreements (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    impression_id BIGINT NOT NULL,
+    member_id BIGINT NOT NULL,
+    created_at DATETIME(3) NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_impression_agreements UNIQUE (impression_id, member_id),
+    INDEX ix_impression_agreements_member (member_id),
+    CONSTRAINT fk_impression_agreements_impression FOREIGN KEY (impression_id) REFERENCES impressions (id),
+    CONSTRAINT fk_impression_agreements_member FOREIGN KEY (member_id) REFERENCES members (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- resolved는 운영자가 검토를 마친 신고입니다.
+CREATE TABLE IF NOT EXISTS impression_reports (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    impression_id BIGINT NOT NULL,
+    member_id BIGINT NOT NULL,
+    reason VARCHAR(16) NOT NULL,
+    resolved BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at DATETIME(3) NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_impression_reports UNIQUE (impression_id, member_id),
+    INDEX ix_impression_reports_member (member_id),
+    INDEX ix_impression_reports_open (resolved, impression_id),
+    CONSTRAINT fk_impression_reports_impression FOREIGN KEY (impression_id) REFERENCES impressions (id),
+    CONSTRAINT fk_impression_reports_member FOREIGN KEY (member_id) REFERENCES members (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

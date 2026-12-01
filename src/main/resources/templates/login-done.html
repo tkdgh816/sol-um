@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('로그인 · 솔음')}"></head>
+<body data-page="done">
+<main class="narrow">
+  <p role="status">로그인하고 있어요…</p>
+  <noscript><p>로그인하려면 자바스크립트가 필요해요.</p></noscript>
+</main>
+<script type="module" th:src="@{/js/login.js}"></script>
+</body>
+</html>

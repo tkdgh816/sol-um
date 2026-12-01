@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="head(title)">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title th:text="${title}">솔음</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body>
+<header class="top" th:fragment="top">
+  <a class="logo" th:href="@{/}">솔음</a>
+  <nav id="account"></nav>
+</header>
+<ul class="rows" th:fragment="tracks(items, detail)">
+  <li th:each="t : ${items}">
+    <a class="row" th:href="@{/tracks/{id}(id=${t.id})}">
+      <img class="cover" alt="" loading="lazy" th:src="|https://i.ytimg.com/vi/${t.youtubeVideoId}/mqdefault.jpg|">
+      <span class="text">
+        <strong th:text="${t.title}"></strong>
+        <span th:text="${t.artistCredit}"></span>
+        <small th:if="${detail == 'full'}" th:text="|${t.albumTitle} · ${t.releaseDate} · 등록된 곡 ${t.trackCount}곡|"></small>
+        <small th:if="${detail == 'album'}" th:text="${t.albumTitle}"></small>
+      </span>
+    </a>
+  </li>
+</ul>
+</body>
+</html>

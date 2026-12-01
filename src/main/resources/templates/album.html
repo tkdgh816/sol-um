@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(|${album.title} · 솔음|)}"></head>
+<body>
+<header th:replace="~{layout :: top}"></header>
+<main>
+  <h1 th:text="${album.title}"></h1>
+  <p class="meta" th:text="|${album.artistLabel} · ${album.releaseDate} · 등록된 곡 ${album.trackCount}곡|"></p>
+  <ul th:replace="~{layout :: tracks(${tracks}, 'none')}"></ul>
+</main>
+<script type="module" th:src="@{/js/page.js}"></script>
+</body>
+</html>

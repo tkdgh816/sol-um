@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('닉네임 · 솔음')}"></head>
+<body data-page="nickname">
+<main class="narrow">
+  <h1 id="title">닉네임</h1>
+  <p>감상의 작성자로 표시돼요. 한글·영문·숫자 2~20자로 정해 주세요.</p>
+  <p id="error" class="error" role="alert" hidden></p>
+  <form id="form" class="stack" hidden>
+    <label>닉네임 <input id="nickname" maxlength="20" required autocomplete="off"></label>
+    <button id="submit"></button>
+    <button id="cancel" type="button" class="plain"></button>
+  </form>
+  <section id="withdraw" hidden>
+    <h2>탈퇴</h2>
+    <p>탈퇴하면 남긴 소름과 감상, 공감이 모두 삭제되고 되돌릴 수 없어요.</p>
+    <button id="withdraw-button" type="button" class="danger">탈퇴하기</button>
+  </section>
+</main>
+<script type="module" th:src="@{/js/login.js}"></script>
+</body>
+</html>
