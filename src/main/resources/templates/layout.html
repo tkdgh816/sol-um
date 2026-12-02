@@ -10,8 +10,14 @@
 </head>
 <body>
 <header class="top" th:fragment="top">
-  <a class="logo" th:href="@{/}">솔음</a>
-  <nav id="account"></nav>
+  <div class="topin">
+    <a class="logo" th:href="@{/}"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>솔음</a>
+    <nav class="menu" aria-label="주 메뉴">
+      <a th:href="@{/}">곡 찾기</a>
+      <a th:href="@{/me/chills}">내가 남긴 소름</a>
+    </nav>
+    <nav id="account" aria-label="계정"></nav>
+  </div>
 </header>
 <ul class="rows" th:fragment="tracks(items, detail)">
   <li th:each="t : ${items}">

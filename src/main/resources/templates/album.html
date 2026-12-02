@@ -4,7 +4,8 @@
 <body>
 <header th:replace="~{layout :: top}"></header>
 <main>
-  <h1 th:text="${album.title}"></h1>
+  <p class="kicker" style="margin-top:28px"><i></i>앨범</p>
+  <h1 style="margin-top:0" th:text="${album.title}"></h1>
   <p class="meta" th:text="|${album.artistLabel} · ${album.releaseDate} · 등록된 곡 ${album.trackCount}곡|"></p>
   <ul th:replace="~{layout :: tracks(${tracks}, 'none')}"></ul>
 </main>

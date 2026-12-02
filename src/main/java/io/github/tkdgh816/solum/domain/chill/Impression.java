@@ -18,9 +18,6 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.JoinTable;
-import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
@@ -42,11 +39,6 @@ public class Impression {
 	private Instant createdAt;
 	private boolean hidden;
 
-	@ManyToMany
-	@JoinTable(name = "impression_points", joinColumns = @JoinColumn(name = "impression_id"),
-			inverseJoinColumns = @JoinColumn(name = "chill_point_id"))
-	private List<ChillPoint> points = new ArrayList<>();
-
 	@OneToMany(mappedBy = "impression", cascade = CascadeType.ALL, orphanRemoval = true)
 	private List<Agreement> agreements = new ArrayList<>();
 
@@ -56,11 +48,10 @@ public class Impression {
 	protected Impression() {
 	}
 
-	public Impression(Chill chill, ImpressionBody body, List<ChillPoint> points, Instant createdAt) {
+	public Impression(Chill chill, ImpressionBody body, Instant createdAt) {
 		this.chill = chill;
 		this.body = body.value();
 		this.bodyVersion = 1;
-		this.points = new ArrayList<>(points);
 		this.createdAt = createdAt;
 	}
 
@@ -163,9 +154,5 @@ public class Impression {
 
 	public int getBodyVersion() {
 		return bodyVersion;
-	}
-
-	public List<ChillPoint> getPoints() {
-		return points;
 	}
 }

@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS album_tracks (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
 -- client_key는 화면이 소름을 남길 때 만든 값입니다. 같은 소름을 여러 번 보내도 한 번만 저장합니다.
+-- position_ms는 초 단위로 내린 값만 저장합니다. 한 회원은 한 수록곡의 같은 초에 소름을 하나만 남깁니다.
 CREATE TABLE IF NOT EXISTS chills (
     id BIGINT NOT NULL AUTO_INCREMENT,
     client_key VARCHAR(36) NOT NULL,
@@ -49,9 +50,9 @@ CREATE TABLE IF NOT EXISTS chills (
     marked_at DATETIME(3) NOT NULL,
     PRIMARY KEY (id),
     CONSTRAINT uq_chills_client_key UNIQUE (client_key),
-    INDEX ix_chills_member_track (member_id, album_track_id, position_ms, marked_at, id),
+    CONSTRAINT uq_chills_member_track_position UNIQUE (member_id, album_track_id, position_ms),
     INDEX ix_chills_track_position (album_track_id, position_ms, id),
-    CONSTRAINT ck_chills_position CHECK (position_ms >= 0),
+    CONSTRAINT ck_chills_position CHECK (position_ms >= 0 AND position_ms % 1000 = 0),
     CONSTRAINT fk_chills_member FOREIGN KEY (member_id) REFERENCES members (id),
     CONSTRAINT fk_chills_album_track FOREIGN KEY (album_track_id) REFERENCES album_tracks (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
@@ -66,6 +67,7 @@ CREATE TABLE IF NOT EXISTS chill_points (
     CONSTRAINT fk_chill_points_chill FOREIGN KEY (chill_id) REFERENCES chills (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
+-- 감상은 소름당 한 편이며 그 소름의 포인트 전체에 관한 글입니다.
 -- body_version은 글을 수정할 때만 올립니다. 공감은 이 값을 바꾸지 않습니다.
 CREATE TABLE IF NOT EXISTS impressions (
     id BIGINT NOT NULL AUTO_INCREMENT,
@@ -75,16 +77,8 @@ CREATE TABLE IF NOT EXISTS impressions (
     hidden BOOLEAN NOT NULL DEFAULT FALSE,
     created_at DATETIME(3) NOT NULL,
     PRIMARY KEY (id),
-    INDEX ix_impressions_chill (chill_id),
+    CONSTRAINT uq_impressions_chill UNIQUE (chill_id),
     CONSTRAINT fk_impressions_chill FOREIGN KEY (chill_id) REFERENCES chills (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
-
-CREATE TABLE IF NOT EXISTS impression_points (
-    impression_id BIGINT NOT NULL,
-    chill_point_id BIGINT NOT NULL,
-    PRIMARY KEY (impression_id, chill_point_id),
-    CONSTRAINT fk_impression_points_impression FOREIGN KEY (impression_id) REFERENCES impressions (id),
-    CONSTRAINT fk_impression_points_point FOREIGN KEY (chill_point_id) REFERENCES chill_points (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
 -- 갱신 토큰은 해시만 저장합니다.

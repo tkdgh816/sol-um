@@ -16,6 +16,8 @@ public interface ChillRepository extends JpaRepository<Chill, Long> {
 
 	boolean existsByClientKey(String clientKey);
 
+	boolean existsByMemberIdAndAlbumTrackIdAndPositionMs(long memberId, long albumTrackId, int positionMs);
+
 	List<Chill> findByMemberId(long memberId);
 
 	Optional<Chill> findByClientKeyAndAlbumTrackId(String clientKey, long albumTrackId);

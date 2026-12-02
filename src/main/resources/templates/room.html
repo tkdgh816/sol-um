@@ -4,39 +4,120 @@
 <body>
 <header th:replace="~{layout :: top}"></header>
 <main id="room" class="room" th:data-track="${track.id}" th:data-video="${track.youtubeVideoId}">
-  <section class="listen">
+  <div class="pagehead">
+    <div>
+      <p class="kicker"><i></i>소름 지도</p>
+      <p class="display">감상실<b>.</b></p>
+      <p class="lead">나는 이 소절에서 소름이 돋았는데, 다른 사람은 어땠을까?</p>
+    </div>
+    <a class="button" th:href="@{/}">다른 곡 찾기</a>
+  </div>
+
+  <section class="hero" aria-label="듣기">
     <div class="player"><div id="player"></div></div>
-    <h1 th:text="${track.title}"></h1>
-    <p class="meta"><span th:text="${track.artistCredit}"></span> · <a th:href="@{/albums/{id}(id=${track.albumId})}" th:text="${track.albumTitle}"></a></p>
-    <p id="unplayable" class="notice" hidden>지금은 이 곡을 재생할 수 없어요. 남겨진 감상은 읽을 수 있어요</p>
-    <button id="chill" type="button" class="chill" disabled>소름</button>
-    <p id="toast" class="toast" role="status" aria-live="polite">기억하고 싶은 순간에 소름을 남겨 보세요</p>
-    <div id="offer" class="notice" role="region" aria-label="로그인 전 소름" hidden>
-      <p>로그인 전에 남긴 소름을 내 기록에 추가할까요? 버리면 삭제돼요</p>
-      <div class="line">
-        <button id="offer-add" type="button">추가</button>
-        <button id="offer-drop" type="button">버리기</button>
-        <button id="offer-close" type="button" class="plain">나중에</button>
+    <div>
+      <p class="eyebrow"><a th:href="@{/albums/{id}(id=${track.albumId})}" th:text="${track.albumTitle}"></a></p>
+      <h1 th:text="${track.title}"></h1>
+      <p class="heroartist" th:text="${track.artistCredit}"></p>
+      <div class="transport mono">
+        <button id="play" type="button" class="play" aria-label="재생" disabled></button>
+        <span id="now">0:00</span>
+        <input id="seek" class="seek" type="range" min="0" max="1000" step="1" value="0" aria-label="재생 위치" disabled>
+        <span id="duration"></span>
+      </div>
+      <p class="heronote">소름 지도에서 구간을 고르면 그 대목부터 들을 수 있어요</p>
+    </div>
+    <div class="heromark">
+      <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      <p class="marktitle">지금, 이 순간.</p>
+      <p id="hint" class="markhint">곡을 재생하면 소름을 남길 수 있어요</p>
+      <div class="markkeys">
+        <button id="chill" type="button" class="chill" disabled>소름 <kbd aria-hidden="true">Space</kbd></button>
+        <button id="mine-toggle" type="button" class="minetoggle" aria-expanded="false" aria-controls="mine-section">내 소름 <span id="mine-count" class="count" hidden></span></button>
       </div>
     </div>
+    <p id="unplayable" class="notice" hidden>지금은 이 곡을 재생할 수 없어요. 남겨진 감상은 읽을 수 있어요</p>
   </section>
-  <section id="shared" hidden>
-    <h2>공유받은 소름</h2>
-    <div id="shared-chill"></div>
-  </section>
-  <section>
-    <h2>내 소름</h2>
+
+  <div id="offer" class="notice" role="region" aria-label="로그인 전 소름" style="margin-top:16px" hidden>
+    <p>로그인 전에 남긴 소름을 내 기록에 추가할까요? 버리면 삭제돼요</p>
+    <div class="line">
+      <button id="offer-add" type="button">추가</button>
+      <button id="offer-drop" type="button">버리기</button>
+      <button id="offer-close" type="button" class="plain">나중에</button>
+    </div>
+  </div>
+
+  <section id="mine-section" class="card minepanel" aria-labelledby="mine-title" hidden>
+    <div class="cardhead">
+      <h2 id="mine-title">내 소름</h2>
+      <span class="line"><span class="soft small">이 곡에 남긴 소름</span><button id="mine-close" type="button" class="small">접기</button></span>
+    </div>
     <div id="mine"></div>
   </section>
-  <section>
-    <h2>소름 지도</h2>
-    <label class="filter">보기
-      <select id="filter"></select>
-    </label>
-    <div id="timeline" class="timeline" aria-label="소름 지도"></div>
-    <div id="map"></div>
+
+  <section id="shared" hidden>
+    <div class="sectionhead"><h2>공유받은 소름</h2></div>
+    <div id="shared-chill"></div>
+  </section>
+
+  <div class="duo">
+    <section class="card" aria-labelledby="map-title">
+      <div class="cardhead"><h2 id="map-title">소름 지도</h2><span id="map-meta" class="soft small"></span></div>
+      <div id="filter" class="filters" role="group" aria-label="지도 필터"></div>
+      <div id="timeline" class="plot" aria-label="소름 지도"></div>
+      <div id="axis" class="axis mono" aria-hidden="true"></div>
+      <p class="legend" aria-hidden="true">
+        <span><i class="seg"></i>소름이 모인 구간</span>
+        <span><i class="one"></i>개별 재생 시점</span>
+        <span><i class="own"></i>내 소름</span>
+        <span>포인트 <span class="chip good">좋음</span><span class="chip bad">아쉬움</span></span>
+        <span class="tip">봉우리를 누르면 감상을 볼 수 있어요</span>
+      </p>
+    </section>
+    <section class="card" aria-labelledby="focus-title">
+      <div class="cardhead">
+        <h2 id="focus-title">이 구간의 감상</h2>
+        <span class="steps">
+          <button id="focus-prev" type="button" aria-label="이전 구간" disabled>‹</button>
+          <button id="focus-next" type="button" aria-label="다음 구간" disabled>›</button>
+        </span>
+      </div>
+      <div id="map"></div>
+    </section>
+  </div>
+
+  <section id="segments-section" hidden>
+    <div class="sectionhead"><h2>소름이 모인 구간</h2><span id="segments-meta" class="soft small"></span></div>
+    <div id="segments" class="grid"></div>
   </section>
 </main>
+<dialog id="recommend" class="sheet" aria-labelledby="recommend-title">
+  <div class="sheetin">
+    <div class="sheethead">
+      <div>
+        <p id="recommend-time" class="kicker"></p>
+        <h2 id="recommend-title">이 구간에 포인트를 남긴 사람들의 다른 곡</h2>
+      </div>
+      <button type="button" class="small sheetclose">닫기</button>
+    </div>
+    <div id="recommend-list" class="sheetbody"></div>
+  </div>
+</dialog>
+<dialog id="reader" class="sheet" aria-labelledby="reader-title">
+  <div class="sheetin">
+    <div class="sheethead">
+      <div>
+        <p id="reader-time" class="kicker"></p>
+        <h2 id="reader-title">이 구간의 감상</h2>
+        <p id="reader-meta" class="soft small"></p>
+      </div>
+      <button type="button" class="small sheetclose">닫기</button>
+    </div>
+    <div id="reader-list" class="sheetbody"></div>
+  </div>
+</dialog>
+<p id="toast" class="toast" role="status" aria-live="polite"></p>
 <script type="module" th:src="@{/js/room.js}"></script>
 </body>
 </html>

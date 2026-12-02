@@ -1,6 +1,7 @@
-import { api, currentMember, el, goLogin, logout, showAccount, tokens } from './api.js';
-import { DELETE_CHILL_CONFIRM, ELEMENTS, REASONS, SENTIMENTS, label, time } from './labels.js';
+import { api, currentMember, el, goLogin, logout, showAccount, toast, tokens } from './api.js';
+import { DELETE_CHILL_CONFIRM, ELEMENTS, REASONS, SENTIMENTS, label, pointChip, time, toSecond, tone } from './labels.js';
 import * as pending from './pending.js';
+import { coverTone } from './cover.js';
 import { RoomPlayer } from './player.js';
 
 const MARK_INTERVAL_MS = 500;
@@ -14,9 +15,27 @@ const sharedKey = /^[0-9a-f-]{36}$/.test(query.get('chill') ?? '') ? query.get('
 const $ = id => document.getElementById(id);
 const segmenter = new Intl.Segmenter('ko', { granularity: 'grapheme' });
 const count = text => [...segmenter.segment(text.replace(/\r\n?/g, '\n').trim())].length;
-const toast = text => { $('toast').textContent = text; };
+const chip = point => pointChip(point);
 
 let me = null;
+/** 지도 필터. ''는 전체, 아니면 '감정:요소'입니다. */
+let filter = '';
+/** 타임라인의 전체 길이와, 그 길이를 구할 때 플레이어가 알려 준 곡 길이입니다. */
+let duration = 1;
+let playerDuration = 0;
+let playhead = null;
+/** 필터에서 요소를 고를 때 함께 쓰는 감정입니다. */
+let filterSentiment = 'POSITIVE';
+/** ‘이 구간의 감상’에서 보고 있는 곳. kind는 'segment'나 'dot', at은 구간의 대표 시점이나 그 초의 시작입니다. 고른 위치 근처에 감상이 없으면 kind는 'position', at은 그 위치입니다. */
+let focus = null;
+/** 재생 막대를 끌고 있는 동안에는 재생 위치로 덮어쓰지 않습니다. */
+let seeking = false;
+
+const ICON_PLAY = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>';
+const ICON_PAUSE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>';
+/** 지도 곡선의 바닥과 가장 높은 봉우리의 높이입니다. 그림 높이를 100으로 본 값입니다. */
+const CURVE_BASE = 94;
+const CURVE_TOP = 16;
 let chills = [];
 let selected = null;
 let sharing = null;
@@ -25,7 +44,6 @@ let map = { segments: [], dotSeconds: [] };
 let openList = null;
 let mapRequest = 0;
 let lastMarkedAt = -Infinity;
-let pausedMark = null;
 /** 로그인 전 소름을 추가할지 답한 뒤 이어갈 동작입니다. 버리면 취소합니다. */
 let afterOffer = null;
 let reporting = null;
@@ -36,6 +54,13 @@ let startAt = /^\d{1,8}$/.test(query.get('t') ?? '') ? Number(query.get('t')) : 
 const drafts = new Map();
 const editing = new Map();
 
+// 듣는 곳의 바탕과 재생 막대 색을 앨범 커버에 맞춥니다. 못 읽으면 기본 색을 그대로 둡니다.
+coverTone(room.dataset.video).then(tone => {
+  if (!tone) return;
+  const hero = room.querySelector('.hero');
+  for (const [name, value] of Object.entries(tone)) hero.style.setProperty(name, value);
+});
+
 const player = new RoomPlayer({
   videoId: room.dataset.video,
   // 위치만 맞추고 재생은 사용자가 시작합니다.
@@ -43,9 +68,15 @@ const player = new RoomPlayer({
   onChange: () => {
     $('chill').disabled = !player.canMark();
     $('unplayable').hidden = !player.failed;
+    $('hint').hidden = player.failed;
+    $('play').disabled = !player.ready || player.failed;
+    $('play').innerHTML = player.isPlaying() ? ICON_PAUSE : ICON_PLAY;
+    $('play').setAttribute('aria-label', player.isPlaying() ? '일시정지' : '재생');
+    $('hint').textContent = !player.ready || [-1, 5].includes(player.state)
+      ? '곡을 재생하면 소름을 남길 수 있어요' : '기억하고 싶은 순간에 소름을 남겨 보세요';
     renderTimeline();
   },
-  onMove: () => { pausedMark = null; },
+  onMove: () => {},
   onError: () => {},
 });
 
@@ -53,6 +84,38 @@ function moveTo(ms) {
   startAt = ms;
   player.moveTo(ms);
 }
+
+/** 내 소름은 듣는 곳의 버튼으로 펴고 접습니다. */
+function openMine(open) {
+  $('mine-section').hidden = !open;
+  $('mine-toggle').setAttribute('aria-expanded', String(open));
+}
+$('mine-toggle').addEventListener('click', () => openMine($('mine-section').hidden));
+$('mine-close').addEventListener('click', () => {
+  openMine(false);
+  $('mine-toggle').focus();
+});
+
+function showMine() {
+  openMine(true);
+  $('mine-section').scrollIntoView({ block: 'nearest' });
+}
+
+$('play').innerHTML = ICON_PLAY;
+$('play').addEventListener('click', () => player.toggle());
+$('seek').addEventListener('input', () => { seeking = true; });
+$('seek').addEventListener('change', () => {
+  seeking = false;
+  if (playerDuration) listenFrom(Math.floor($('seek').value / 1000 * playerDuration));
+});
+
+// 글을 쓰거나 버튼을 누르는 중이 아니면 스페이스로 소름을 남깁니다.
+addEventListener('keydown', e => {
+  if (e.code !== 'Space' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest?.('input, textarea, select, button, a, dialog, [contenteditable]')) return;
+  e.preventDefault();
+  $('chill').click();
+});
 
 // ---------- 회원
 
@@ -91,7 +154,7 @@ async function refreshMember() {
     const kept = pending.takeDrafts(me.id);
     kept?.drafts.forEach(({ key, ...draft }) => drafts.set(key, draft));
     kept?.edits.forEach(({ id, ...edit }) => editing.set(id, edit));
-    if (kept) selected = kept.drafts[0]?.key ?? chills.find(c => c.impressions.some(i => editing.has(i.id)))?.key ?? selected;
+    if (kept) selected = kept.drafts[0]?.key ?? chills.find(c => c.impression && editing.has(c.impression.id))?.key ?? selected;
   }
   renderAccount();
   renderMine();
@@ -130,12 +193,13 @@ $('offer-add').addEventListener('click', async () => {
   }
   if (afterOffer?.key && chills.some(c => c.key === afterOffer.key)) selected = afterOffer.key;
   if (afterOffer?.share && chills.some(c => c.key === afterOffer.share)) sharing = afterOffer.share;
+  const resumed = afterOffer;
   offerPending();
   renderMine();
+  if (resumed) showMine();
 });
 $('offer-drop').addEventListener('click', () => {
   pending.remove(pending.all().map(c => c.key));
-  pausedMark = null;
   offerPending();
   renderMine();
 });
@@ -189,10 +253,19 @@ async function requireMember(resume) {
     return false;
   }
   const positionMs = player.ready && !player.failed ? player.positionMs() : startAt;
-  pending.beginLogin({ ...resume, positionMs, filter: $('filter').value });
+  pending.beginLogin({ ...resume, positionMs, filter });
   goLogin();
   return false;
 }
+
+// 로그인하지 않고 ‘내가 남긴 소름’을 누르면 감상실을 떠나기 전에 로그인을 요청합니다. 로그인 전 소름은 로그인한 뒤 기록에 추가하고 이동합니다.
+const mineLink = document.querySelector('.menu a[href$="/me/chills"]');
+mineLink?.addEventListener('click', async e => {
+  if (me || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  // 다른 탭에서 로그인했고 추가할지 물을 소름이 없으면 바로 이동합니다.
+  if (await requireMember({ mine: true }) || (me && !pending.all().length)) location.assign(mineLink.href);
+});
 
 /** 회원 기록을 바꾸는 요청. 로그인이 풀렸거나 회원이 바뀌었으면 화면을 맞춥니다. */
 async function change(method, path, body) {
@@ -218,13 +291,14 @@ async function change(method, path, body) {
 $('chill').addEventListener('click', async () => {
   const now = performance.now();
   if (!player.canMark() || now - lastMarkedAt < MARK_INTERVAL_MS) return;
-  if (player.isPaused() && pausedMark) {
-    toast('이미 이 순간에 소름을 남겼어요');
+  lastMarkedAt = now;
+  // 재생 시점은 초 단위로 내립니다. 같은 초에 내 소름이 있으면 새로 남기지 않고, 재생은 그대로 둡니다.
+  const positionMs = toSecond(player.positionMs());
+  if (ownChills().some(c => c.positionMs === positionMs)) {
+    toast(`${time(positionMs)}에 남긴 소름이 있어요`);
     return;
   }
-  lastMarkedAt = now;
-  const chill = { key: crypto.randomUUID(), positionMs: player.positionMs(), markedAt: new Date().toISOString() };
-  if (player.isPaused()) pausedMark = chill.key;
+  const chill = { key: crypto.randomUUID(), positionMs, markedAt: new Date().toISOString() };
   // 다른 탭에서 로그인했다면 새 소름은 바로 회원 기록이 됩니다.
   if (!me && tokens.read()) await syncMember();
   if (!me) {
@@ -232,23 +306,26 @@ $('chill').addEventListener('click', async () => {
     marked(chill);
     return;
   }
+  // 응답을 기다리는 사이 다른 탭에서 회원이 바뀔 수 있으므로, 누른 시점의 회원으로 끝까지 처리합니다.
+  const memberId = me.id;
   try {
-    chills = await api('POST', `/api/tracks/${trackId}/chills`, { chills: [chill] }, me.id);
+    const saved = await api('POST', `/api/tracks/${trackId}/chills`, { chills: [chill] }, memberId);
+    if (me?.id !== memberId) return;
+    chills = saved;
     marked(chill);
   } catch (e) {
     if (e.status === 401 || e.code === 'MEMBER_CHANGED') {
       pending.add(chill);
-      if (e.status === 401) signedOut();
-      else await refreshMember().catch(() => signedOut());
+      if (e.status !== 401) await refreshMember().catch(() => signedOut());
+      else if (me?.id === memberId) signedOut();
       renderMine();
       toast(e.status === 401 ? '로그인이 풀렸어요. 다시 로그인하면 이 소름을 기록에 추가할게요'
         : '다른 회원으로 로그인되어 있어요. 이 소름은 이 탭에만 남아 있어요');
     } else if (e.status === 0 || e.status >= 500) {
-      pending.addUnsaved(chill, me.id);
+      pending.addUnsaved(chill, memberId);
       renderMine();
       toast('아직 저장하지 못했어요. 연결되면 다시 저장할게요');
     } else {
-      if (pausedMark === chill.key) pausedMark = null;
       toast('소름을 저장하지 못했어요. 다시 남겨 주세요');
     }
   }
@@ -261,30 +338,41 @@ function marked(chill) {
 
 // ---------- 내 소름
 
-function renderMine() {
+/** 이 감상실에서 내가 남긴 소름 전부입니다. 저장된 소름, 저장하지 못한 소름, 로그인 전 소름을 재생순으로 모읍니다. */
+function ownChills() {
   const before = pending.all().map(c => ({ ...c, before: true }));
   const unsaved = me ? pending.unsaved(me.id).map(c => ({ ...c, unsaved: true })) : [];
-  const items = [...chills, ...unsaved, ...before]
+  return [...chills, ...unsaved, ...before]
     .sort((a, b) => a.positionMs - b.positionMs || a.markedAt.localeCompare(b.markedAt) || (a.id ?? 0) - (b.id ?? 0));
+}
+
+function renderMine() {
+  const items = ownChills();
   $('mine').replaceChildren(...(items.length ? items.map(chillCard) : [el('p', { class: 'empty' }, '아직 남긴 소름이 없어요')]));
+  $('mine-count').textContent = items.length;
+  $('mine-count').hidden = !items.length;
+  renderTimeline();
 }
 
 function chillCard(chill) {
+  const listen = el('button', {
+    type: 'button', class: 'time', onclick: () => listenFrom(chill.positionMs), 'aria-label': `${time(chill.positionMs)}부터 듣기`,
+  }, time(chill.positionMs));
+  const remove = el('button', { type: 'button', class: 'plain small', onclick: () => removeChill(chill) }, '삭제');
   if (chill.unsaved) {
     return el('article', { class: 'card' }, el('div', { class: 'line' },
-      el('button', { type: 'button', onclick: () => moveTo(chill.positionMs) }, time(chill.positionMs)),
-      el('span', { class: 'soft grow' }, '아직 저장하지 못했어요'),
-      el('button', { type: 'button', class: 'plain', onclick: () => removeChill(chill) }, '삭제')));
+      listen, el('span', { class: 'badge warn' }, '저장 대기'), el('span', { class: 'soft grow' }, '아직 저장하지 못했어요'), remove));
   }
   const isOpen = selected === chill.key && !chill.before;
-  return el('article', { class: 'card' },
+  return el('article', { class: isOpen ? 'card open' : 'card' },
     el('div', { class: 'line' },
-      el('button', { type: 'button', onclick: () => moveTo(chill.positionMs), 'aria-label': `${time(chill.positionMs)}부터 듣기` }, time(chill.positionMs)),
-      el('button', { type: 'button', class: 'plain grow', 'aria-expanded': String(isOpen), onclick: () => select(chill) },
-        chill.before ? '포인트 고르기 (로그인 전 소름)' : chill.points.length ? '포인트와 감상' : '포인트 고르기'),
-      el('button', { type: 'button', class: 'plain', onclick: () => share(chill) }, '소름 공유'),
-      el('button', { type: 'button', class: 'plain', onclick: () => removeChill(chill) }, '삭제')),
-    chill.points?.map(p => el('span', { class: 'chip' }, label(p))),
+      listen,
+      chill.before && el('span', { class: 'badge' }, '로그인 전'),
+      el('span', { class: 'grow chips' }, chill.points?.map(chip)),
+      el('button', { type: 'button', class: 'small', 'aria-expanded': String(isOpen), onclick: () => select(chill) },
+        isOpen ? '닫기' : chill.before || !chill.points.length ? '포인트 고르기' : '포인트와 감상'),
+      el('button', { type: 'button', class: 'plain small', onclick: () => share(chill) }, '소름 공유'),
+      remove),
     sharing === chill.key && !chill.before && shareBox(chill),
     isOpen && editor(chill));
 }
@@ -337,7 +425,7 @@ async function removeChill(chill) {
     pending.remove([chill.key]);
     offerPending();
   } else {
-    const filled = chill.points.length || chill.impressions.length;
+    const filled = chill.points.length || chill.impression;
     if (filled && !confirm(DELETE_CHILL_CONFIRM)) return;
     const result = await change('DELETE', `/api/chills/${chill.id}`);
     if (!result.ok && result.error.status !== 404) return;
@@ -346,7 +434,6 @@ async function removeChill(chill) {
     if (filled) loadMap();
     if (chill.key === sharedKey) loadShared();
   }
-  if (pausedMark === chill.key) pausedMark = null;
   renderMine();
 }
 
@@ -363,26 +450,37 @@ async function apply(method, path, body) {
   return result;
 }
 
+/** 포인트를 지울 수 없는 이유입니다. 지울 수 있으면 빈 문자열입니다. 추가는 언제나 됩니다. */
+function pointLock(chill) {
+  if (!chill.impression) return '';
+  if (chill.impression.agreements > 0) return '공감을 받은 감상이 있는 소름의 포인트는 지울 수 없어요';
+  return chill.points.length === 1 ? '감상이 있는 소름에는 포인트가 하나 이상 있어야 해요' : '';
+}
+
 function editor(chill) {
-  const linked = new Set(chill.impressions.flatMap(i => i.pointIds));
-  const groups = Object.entries(SENTIMENTS).map(([sentiment, name]) => [
+  const lock = pointLock(chill);
+  const groups = Object.entries(SENTIMENTS).map(([sentiment, name]) => el('div', { class: `pointrow ${tone(sentiment)}` },
     el('strong', {}, name),
     el('div', { class: 'points' }, Object.entries(ELEMENTS).map(([element, text]) => {
       const point = chill.points.find(p => p.sentiment === sentiment && p.element === element);
       return el('button', {
-        type: 'button', 'aria-pressed': String(!!point), disabled: !!point && linked.has(point.id),
-        title: point && linked.has(point.id) ? '감상에 연결된 포인트는 바꿀 수 없어요' : '',
-        onclick: () => point ? apply('DELETE', `/api/chills/${chill.id}/points/${point.id}`)
-          : apply('POST', `/api/chills/${chill.id}/points`, { points: [{ sentiment, element }] }),
+        type: 'button', class: 'chip', 'aria-pressed': String(!!point), disabled: !!point && !!lock,
+        title: point ? lock : '',
+        // 포인트는 누르는 즉시 저장됩니다. 저장 버튼이 없으므로 결과를 알려 줍니다.
+        onclick: async () => {
+          const result = point ? await apply('DELETE', `/api/chills/${chill.id}/points/${point.id}`)
+            : await apply('POST', `/api/chills/${chill.id}/points`, { points: [{ sentiment, element }] });
+          if (result.ok) toast(point ? '포인트를 지웠어요' : '포인트를 남겼어요. 소름 지도에 표시돼요');
+        },
       }, text);
-    })),
-  ]);
-  return el('div', {}, groups, chill.impressions.map(i => ownImpression(chill, i)), chill.points.length > 0 && writeForm(chill));
+    }))));
+  return el('div', { class: 'editor' }, groups,
+    chill.impression ? ownImpression(chill, chill.impression) : chill.points.length > 0 && writeForm(chill));
 }
 
 function textBox(value, onInput) {
   const counter = el('small', {});
-  const submit = el('button', {});
+  const submit = el('button', { class: 'primary' });
   const area = el('textarea', { value, 'aria-label': '감상' });
   const update = () => {
     const n = count(area.value);
@@ -395,36 +493,29 @@ function textBox(value, onInput) {
 }
 
 function writeForm(chill) {
-  const draft = drafts.get(chill.key) ?? { body: '', points: [] };
+  const draft = drafts.get(chill.key) ?? { body: '' };
   drafts.set(chill.key, draft);
   const box = textBox(draft.body, v => { draft.body = v; });
   box.submit.textContent = '감상 남기기';
   return el('form', {
+    class: 'write',
     onsubmit: async e => {
       e.preventDefault();
-      const pointIds = draft.points.filter(id => chill.points.some(p => p.id === id));
-      if (!pointIds.length) {
-        toast('감상에 연결할 포인트를 하나 이상 골라 주세요');
-        return;
-      }
       box.submit.disabled = true;
-      const result = await change('POST', `/api/chills/${chill.id}/impressions`, { body: draft.body, pointIds });
+      const result = await change('POST', `/api/chills/${chill.id}/impressions`, { body: draft.body });
       box.submit.disabled = false;
       if (!result.ok) return;
       drafts.delete(chill.key);
       updated(result.data);
     },
   },
-  el('fieldset', { 'aria-label': '감상에 연결할 포인트' }, chill.points.map(p => el('label', {},
-    el('input', {
-      type: 'checkbox', checked: draft.points.includes(p.id),
-      onchange: e => { draft.points = e.target.checked ? [...draft.points, p.id] : draft.points.filter(id => id !== p.id); },
-    }), ' ' + label(p)))),
+  el('strong', {}, '감상 쓰기 ', el('span', { class: 'badge' }, '선택')),
+  el('p', { class: 'soft small' }, '포인트는 이미 저장됐어요. 이 순간에 무엇을 듣고 어떻게 느꼈는지 한 편으로 적어 주세요'),
   box.area, el('div', { class: 'line' }, box.submit, box.counter));
 }
 
 function ownImpression(chill, impression) {
-  const chips = impression.pointIds.map(id => el('span', { class: 'chip' }, label(chill.points.find(p => p.id === id))));
+  const chips = chill.points.map(chip);
   const edit = editing.get(impression.id);
   if (!edit) {
     return el('div', { class: 'card' }, chips, el('p', { class: 'body' }, impression.body), el('div', { class: 'line' },
@@ -480,16 +571,28 @@ async function toggleAgreement(impression) {
   await agree(impression, !impression.agreed);
 }
 
+/** 감상은 소름의 포인트 전체에 관한 글입니다. 지도 필터에 맞는 포인트를 강조해 어떤 포인트로 걸렸는지 보여 줍니다. */
+function filterChip(point) {
+  const node = chip(point);
+  if (filter === `${point.sentiment}:${point.element}`) node.classList.add('match');
+  return node;
+}
+
 function impressionList(items) {
   if (!items.length) return el('p', { class: 'empty' }, '아직 남겨진 감상이 없어요');
   return items.map(i => el('div', { class: 'impression' },
+    el('div', { class: 'chips' }, i.points.map(filterChip)),
     el('p', { class: 'body' }, i.body),
-    el('button', {
-      type: 'button', class: 'agree', 'aria-pressed': String(i.agreed), 'aria-label': `나도, 공감 ${i.agreements}`,
-      onclick: () => toggleAgreement(i),
-    }, `나도 ${i.agreements}`),
-    el('small', {}, `${i.nickname} · ${time(i.positionMs)} `), i.points.map(p => el('span', { class: 'chip' }, label(p))),
-    !i.mine && el('button', { type: 'button', class: 'plain small', onclick: () => toggleReport(i.id) }, '신고'),
+    el('div', { class: 'line' },
+      el('button', {
+        type: 'button', class: 'agree', 'aria-pressed': String(i.agreed), 'aria-label': `나도, 공감 ${i.agreements}`,
+        onclick: () => toggleAgreement(i),
+      }, `나도 ${i.agreements}`),
+      el('button', {
+        type: 'button', class: 'time small', onclick: () => moveTo(i.positionMs), 'aria-label': `${time(i.positionMs)}부터 듣기`,
+      }, time(i.positionMs)),
+      el('small', { class: 'grow' }, i.nickname),
+      !i.mine && el('button', { type: 'button', class: 'plain small', onclick: () => toggleReport(i.id) }, '신고')),
     reporting === i.id && reportForm(i.id)));
 }
 
@@ -532,13 +635,8 @@ function reportForm(id) {
 
 // ---------- 추천
 
-async function toggleRecommendations(startMs) {
+async function openRecommendations(startMs) {
   if (!await requireMember({ recommend: startMs })) return;
-  if (recommended?.startMs === startMs) {
-    recommended = null;
-    renderMap();
-    return;
-  }
   await loadRecommendations(startMs);
 }
 
@@ -553,6 +651,47 @@ async function loadRecommendations(startMs) {
     toast('구간이 바뀌었어요. 소름 지도에서 다시 골라 주세요');
     loadMap();
   }
+}
+
+/** 추천곡은 화면 가운데에 띄웁니다. 바깥을 누르거나 Esc를 누르면 닫힙니다. */
+function modal(id) {
+  const dialog = $(id);
+  dialog.addEventListener('click', e => e.target === dialog && dialog.close());
+  dialog.querySelector('.sheetclose').addEventListener('click', () => dialog.close());
+  return dialog;
+}
+const sheet = modal('recommend');
+sheet.addEventListener('close', () => { recommended = null; });
+
+/** 구간의 감상 전체도 가운데에 띄웁니다. 감상의 시각을 누르면 닫고 그 대목으로 옮깁니다. */
+const reader = modal('reader');
+reader.addEventListener('close', () => {
+  if (focus?.kind !== 'segment' || !openList) return;
+  openList = null;
+  reporting = null;
+  renderMap();
+});
+$('reader-list').addEventListener('click', e => e.target.closest('.time') && reader.close());
+
+function renderReader(segment) {
+  if (!segment || openList?.fromMs !== segment.startMs || openList.toMs !== segment.endMs) {
+    if (reader.open) reader.close();
+    return;
+  }
+  $('reader-time').textContent = `${time(segment.startMs)} 구간`;
+  $('reader-meta').textContent = `포인트를 남긴 사람 ${segment.participants}명 · 감상 ${segment.impressionCount}편 · 공감순`;
+  $('reader-list').replaceChildren(...fill(impressionList(openList.items)));
+  if (!reader.open) reader.showModal();
+}
+
+function renderRecommendations() {
+  if (!recommended) {
+    if (sheet.open) sheet.close();
+    return;
+  }
+  $('recommend-time').textContent = `${time(recommended.startMs)} 구간`;
+  $('recommend-list').replaceChildren(recommendationList(recommended.tracks));
+  if (!sheet.open) sheet.showModal();
 }
 
 function recommendationList(tracks) {
@@ -582,9 +721,9 @@ function renderShared() {
   $('shared-chill').replaceChildren(shared
     ? el('article', { class: 'card' },
       el('div', { class: 'line' },
-        el('button', { type: 'button', onclick: () => moveTo(shared.positionMs) }, time(shared.positionMs)),
+        el('button', { type: 'button', onclick: () => listenFrom(shared.positionMs) }, time(shared.positionMs)),
         el('span', { class: 'soft' }, '이 순간에 남긴 소름이에요')),
-      shared.points.map(p => el('span', { class: 'chip' }, label(p))),
+      shared.points.map(chip),
       shared.impressions.length > 0 && impressionList(shared.impressions))
     : el('p', { class: 'notice' }, '삭제된 소름이에요. 곡을 처음부터 들을 수 있어요'));
 }
@@ -592,18 +731,43 @@ function renderShared() {
 // ---------- 소름 지도
 
 const filterQuery = () => {
-  const [sentiment, element] = $('filter').value.split(':');
+  const [sentiment, element] = filter.split(':');
   return element ? `sentiment=${sentiment}&element=${element}` : '';
 };
 
-$('filter').append(el('option', { value: '' }, '전체'), ...Object.entries(SENTIMENTS).map(([s, name]) =>
-  el('optgroup', { label: name }, Object.entries(ELEMENTS).map(([e, text]) => el('option', { value: `${s}:${e}` }, `${name} → ${text}`)))));
-$('filter').addEventListener('change', () => {
-  openList = null;
+/** 요소 칩은 한 줄로 두고, 좋음과 아쉬움은 옆의 전환 버튼으로 고릅니다. */
+function renderFilter() {
+  const [sentiment, element] = filter.split(':');
+  if (element) filterSentiment = sentiment;
+  const choice = (value, text, name) => el('button', {
+    type: 'button', class: 'chip', 'aria-pressed': String(filter === value), 'aria-label': name, onclick: () => setFilter(value),
+  }, text);
+  $('filter').replaceChildren(
+    choice('', '전체', '전체'),
+    ...Object.entries(ELEMENTS).map(([e, text]) => choice(`${filterSentiment}:${e}`, text, `${SENTIMENTS[filterSentiment]} → ${text}`)),
+    el('span', { class: 'switch' }, Object.entries(SENTIMENTS).map(([s, name]) => el('button', {
+      type: 'button', 'aria-pressed': String(filterSentiment === s), onclick: () => setSentiment(s),
+    }, name))));
+}
+
+function setSentiment(sentiment) {
+  if (filterSentiment === sentiment) return;
+  filterSentiment = sentiment;
+  const element = filter.split(':')[1];
+  if (element) setFilter(`${sentiment}:${element}`);
+  else renderFilter();
+}
+
+function setFilter(value) {
+  if (filter === value) return;
+  filter = value;
+  // 개별 재생 시점을 보고 있었다면 새 필터로 그 초의 감상을 다시 읽습니다.
+  if (focus?.kind !== 'dot') openList = null;
   recommended = null;
   reporting = null;
+  renderFilter();
   loadMap();
-});
+}
 
 async function loadMap() {
   const request = ++mapRequest;
@@ -618,6 +782,7 @@ async function loadMap() {
     if (request !== mapRequest) return;
     map = loaded;
     openList = list;
+    settleFocus();
     renderTimeline();
     renderMap();
   } catch (e) {
@@ -630,51 +795,234 @@ function showList(fromMs, toMs) {
   loadMap();
 }
 
-function openDot(second) {
-  moveTo(second * 1000);
-  openList = null;
-  showList(second * 1000, second * 1000 + 999);
+const isFocus = (kind, at) => focus?.kind === kind && focus.at === at;
+/** replaceChildren은 배열과 false를 글자로 바꿔 넣으므로, 넣기 전에 펴고 빈 값을 뺍니다. */
+const fill = (...nodes) => nodes.flat(Infinity).filter(n => n !== null && n !== undefined && n !== false);
+
+/** 구간과 개별 재생 시점을 재생순으로 늘어놓습니다. */
+function stops() {
+  return [
+    ...map.segments.map(s => ({ kind: 'segment', at: s.startMs, segment: s })),
+    ...map.dotSeconds.map(s => ({ kind: 'dot', at: s * 1000 })),
+  ].sort((a, b) => a.at - b.at);
 }
 
+/** 지도가 바뀌면 보던 곳을 다시 찾습니다. 없으면 참여자가 가장 많은 구간을 봅니다. */
+function settleFocus() {
+  if (focus?.kind === 'position') {
+    openList = null;
+    return;
+  }
+  const items = stops();
+  let found = items.find(i => isFocus(i.kind, i.at));
+  if (!found && focus?.kind === 'segment') {
+    found = items.find(i => i.segment && i.segment.startMs <= focus.at && focus.at <= i.segment.endMs);
+  }
+  // 개별 재생 시점은 그 초의 감상을 읽어 둔 경우에만 봅니다.
+  if (found?.kind === 'dot' && openList?.fromMs !== found.at) found = undefined;
+  found ??= items.filter(i => i.segment).sort((a, b) => b.segment.participants - a.segment.participants || a.at - b.at)[0];
+  focus = found ? { kind: found.kind, at: found.at } : null;
+  const from = found?.segment ? found.segment.startMs : found?.at;
+  const to = found?.segment ? found.segment.endMs : found ? found.at + 999 : undefined;
+  if (openList && (openList.fromMs !== from || openList.toMs !== to)) openList = null;
+}
+
+/** 구간이나 개별 재생 시점을 골라 그 감상을 봅니다. seek이면 그 위치로 옮깁니다. */
+function focusOn(kind, at, seek) {
+  focus = { kind, at };
+  reporting = null;
+  if (seek) moveTo(at);
+  if (kind === 'dot') {
+    openList = { fromMs: at, toMs: at + 999, items: [] };
+    loadMap();
+  } else {
+    openList = null;
+    renderTimeline();
+    renderMap();
+  }
+}
+
+/** 이 거리 안에 구간이나 개별 재생 시점이 있으면 그 감상을 보여 줍니다. */
+const NEAR_MS = 5000;
+
+/** 재생 막대, 지도의 빈 곳, 내 소름과 공유받은 소름의 시점으로 고른 위치로 옮기고, 그 위치의 감상을 봅니다. */
+function listenFrom(ms) {
+  moveTo(ms);
+  focusAt(ms);
+}
+
+/**
+ * 위치를 품은 구간, 그 초의 개별 재생 시점, 가까운 구간이나 시점 순으로 찾아 그 감상을 봅니다.
+ * 가까이에 아무것도 없으면 그 위치에는 감상이 없다고 알려 줍니다.
+ */
+function focusAt(ms) {
+  const distance = item => item.segment
+    ? Math.max(0, item.segment.startMs - ms, ms - item.segment.endMs)
+    : Math.max(0, item.at - ms, ms - (item.at + 999));
+  const [nearest] = stops().map(item => ({ item, gap: distance(item) }))
+    .sort((a, b) => a.gap - b.gap || (b.item.segment ? 1 : 0) - (a.item.segment ? 1 : 0));
+  if (nearest && nearest.gap <= NEAR_MS) {
+    focusOn(nearest.item.kind, nearest.item.at, false);
+    return;
+  }
+  focus = { kind: 'position', at: ms };
+  reporting = null;
+  openList = null;
+  renderTimeline();
+  renderMap();
+}
+
+function openDot(second) {
+  focusOn('dot', second * 1000, true);
+}
+
+function openSegment(segment) {
+  focusOn('segment', segment.startMs, true);
+}
+
+/** 이전·다음 버튼은 듣던 위치를 옮기지 않고 감상만 넘겨 봅니다. */
+function step(by) {
+  const items = stops();
+  const next = focus?.kind === 'position'
+    ? (by < 0 ? items.findLast(i => i.at < focus.at) : items.find(i => i.at > focus.at))
+    : items[items.findIndex(i => isFocus(i.kind, i.at)) + by];
+  if (next) focusOn(next.kind, next.at, false);
+}
+$('focus-prev').addEventListener('click', () => step(-1));
+$('focus-next').addEventListener('click', () => step(1));
+
+/**
+ * 지도는 구간마다 봉우리 하나를 그립니다. 높이는 참여자 수, 너비는 구간의 길이를 따릅니다.
+ * 초마다의 실제 분포가 아니라 구간을 봉우리로 나타낸 그림입니다.
+ */
 function renderTimeline() {
   const ends = [...map.segments.map(s => s.endMs), ...map.dotSeconds.map(s => s * 1000 + 1000)];
-  const duration = Math.max(player?.durationMs() || 0, ...ends, 1);
-  const at = ms => `${ms / duration * 100}%`;
+  playerDuration = player.durationMs() || 0;
+  duration = Math.max(playerDuration, ...ends, 1);
+  const left = ms => `${Math.min(ms / duration, 1) * 100}%`;
+  const most = Math.max(1, ...map.segments.map(s => s.participants));
+  const bumps = map.segments.map(s => ({
+    segment: s,
+    middle: (s.startMs + s.endMs) / 2,
+    spread: Math.max((s.endMs - s.startMs) / 2, duration * 0.012),
+    height: s.participants / most,
+  }));
+  const level = ms => Math.max(0, ...bumps.map(b => b.height * Math.exp(-(((ms - b.middle) / b.spread) ** 2))));
+  const y = value => CURVE_BASE - value * (CURVE_BASE - CURVE_TOP);
+  const line = Array.from({ length: 241 }, (_, i) => `${(i / 240 * 1000).toFixed(1)},${y(level(i / 240 * duration)).toFixed(1)}`).join(' L');
+  const curve = el('div', { class: 'curve' });
+  // 숫자로만 만든 그림입니다.
+  curve.innerHTML = `<svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">`
+    + `<path class="area" d="M0,${CURVE_BASE} L${line} L1000,${CURVE_BASE} Z"/><path class="stroke" d="M${line}"/></svg>`;
+  playhead = el('span', { class: 'playhead' });
   $('timeline').replaceChildren(
-    ...map.segments.map(s => el('button', {
-      type: 'button', style: `left:${at(s.startMs)};width:${at(s.endMs - s.startMs)}`,
-      title: `${time(s.startMs)} 포인트를 남긴 사람 ${s.participants}명`, 'aria-label': `${time(s.startMs)} 구간, 포인트를 남긴 사람 ${s.participants}명`,
-      onclick: () => moveTo(s.startMs),
+    curve,
+    ...bumps.map(b => el('button', {
+      type: 'button', class: isFocus('segment', b.segment.startMs) ? 'peak on' : 'peak',
+      style: `left:${left(b.middle)};top:${y(b.height)}%`, 'data-time': time(b.segment.startMs),
+      title: `${time(b.segment.startMs)} 포인트를 남긴 사람 ${b.segment.participants}명`,
+      'aria-label': `${time(b.segment.startMs)} 구간, 포인트를 남긴 사람 ${b.segment.participants}명`,
+      'aria-pressed': String(isFocus('segment', b.segment.startMs)),
+      onclick: () => openSegment(b.segment),
     })),
     ...map.dotSeconds.map(s => el('button', {
-      type: 'button', class: 'dot', style: `left:${at(s * 1000)}`, title: time(s * 1000), 'aria-label': `${time(s * 1000)} 개별 재생 시점`,
+      type: 'button', class: isFocus('dot', s * 1000) ? 'dot on' : 'dot', style: `left:${left(s * 1000)}`,
+      title: time(s * 1000), 'aria-label': `${time(s * 1000)} 개별 재생 시점`, 'aria-pressed': String(isFocus('dot', s * 1000)),
       onclick: () => openDot(s),
-    })));
+    })),
+    ...ownChills().map(c => el('span', { class: c.before || c.unsaved ? 'tick loose' : 'tick', style: `left:${left(c.positionMs)}` })),
+    playhead);
+  $('axis').replaceChildren(...(duration > 1 ? [0, 0.25, 0.5, 0.75, 1].map(part => el('span', {}, time(duration * part))) : []));
+  $('duration').textContent = playerDuration ? time(playerDuration) : '';
+  $('seek').disabled = !playerDuration;
+  tick();
+}
+
+/** 재생 위치 선과 현재 시각, 재생 막대, 지금 듣는 구간의 표시를 맞춥니다. */
+function tick() {
+  if (!playhead) return;
+  if ((player.durationMs() || 0) !== playerDuration) {
+    renderTimeline();
+    return;
+  }
+  const ms = player.ready && !player.failed ? player.positionMs() : startAt ?? 0;
+  playhead.style.left = `${Math.min(ms / duration, 1) * 100}%`;
+  $('now').textContent = time(ms);
+  if (!seeking) $('seek').value = playerDuration ? Math.round(ms / playerDuration * 1000) : 0;
+  for (const card of $('segments').children) {
+    card.classList.toggle('now', ms >= Number(card.dataset.from) && ms <= Number(card.dataset.to));
+  }
+}
+setInterval(tick, 250);
+
+// 지도의 빈 곳을 누르면 그 위치로 옮깁니다. 곡 길이를 알기 전에는 옮기지 않습니다.
+$('timeline').addEventListener('click', e => {
+  if (e.target !== e.currentTarget || !playerDuration) return;
+  const box = e.currentTarget.getBoundingClientRect();
+  listenFrom(Math.floor((e.clientX - box.left) / box.width * duration));
+});
+
+/** 소름이 모인 구간을 재생순 카드로 보여 줍니다. 색 띠는 그 구간의 포인트를 좋음과 아쉬움의 색으로 나눈 것입니다. */
+function renderSegments() {
+  $('segments-section').hidden = !map.segments.length;
+  $('segments-meta').textContent = `구간 ${map.segments.length}곳 · 재생순`;
+  $('segments').replaceChildren(...map.segments.map(s => {
+    const top = [...s.points].sort((a, b) => b.participants - a.participants)[0];
+    return el('button', {
+      type: 'button', class: isFocus('segment', s.startMs) ? 'segcard on' : 'segcard', 'data-from': s.startMs, 'data-to': s.endMs,
+      'aria-pressed': String(isFocus('segment', s.startMs)), onclick: () => openSegment(s),
+    },
+    el('span', { class: 'segtime' }, time(s.startMs)),
+    el('span', { class: 'soft small' }, `포인트를 남긴 사람 ${s.participants}명`),
+    el('span', { class: 'mix' }, s.points.map(p => el('i', {
+      class: tone(p.sentiment), style: `flex:${p.participants}`, title: `${label(p)} ${p.participants}명`,
+    }))),
+    top && el('span', {}, pointChip(top, `${top.participants}명`)),
+    s.preview[0] && el('span', { class: 'quote' }, `“${s.preview[0].body}”`));
+  }));
 }
 
 function renderMap() {
-  if (!map.segments.length && !map.dotSeconds.length) {
+  const items = stops();
+  const index = items.findIndex(i => isFocus(i.kind, i.at));
+  const item = items[index];
+  const position = focus?.kind === 'position' ? focus.at : null;
+  $('focus-prev').disabled = position !== null ? !items.some(i => i.at < position) : index <= 0;
+  $('focus-next').disabled = position !== null ? !items.some(i => i.at > position) : !items.length || index === items.length - 1;
+  $('map-meta').textContent = items.length ? `구간 ${map.segments.length}곳 · 개별 재생 시점 ${map.dotSeconds.length}곳` : '';
+  renderSegments();
+  renderRecommendations();
+  renderReader(item?.segment);
+  if (!items.length) {
     $('map').replaceChildren(el('p', { class: 'empty' }, '아직 포인트가 있는 소름이 없어요'));
-    return;
-  }
-  const isOpen = (from, to) => openList?.fromMs === from && openList.toMs === to;
-  $('map').replaceChildren(
-    ...map.segments.map(s => el('article', { class: 'card' },
+  } else if (position !== null) {
+    $('map').replaceChildren(el('p', { class: 'empty' }, `${time(position)} 근처에는 아직 감상이 없어요. 이전·다음 버튼으로 가까운 구간을 볼 수 있어요`));
+  } else if (!item) {
+    $('map').replaceChildren(el('p', { class: 'empty' }, '지도에서 점을 누르면 그 순간의 감상을 볼 수 있어요'));
+  } else if (item.segment) {
+    const s = item.segment;
+    $('map').replaceChildren(...fill(
+      el('div', { class: 'focushead' },
+        el('button', { type: 'button', class: 'bigtime', onclick: () => moveTo(s.startMs), 'aria-label': `${time(s.startMs)}부터 듣기` }, time(s.startMs)),
+        el('small', {}, `포인트를 남긴 사람 ${s.participants}명 · 감상 ${s.impressionCount}편`)),
+      el('div', { class: 'chips' }, s.points.map(p => pointChip(p, p.participants))),
+      el('p', { class: 'soft small' }, '공감순 감상'),
+      impressionList(s.preview),
       el('div', { class: 'line' },
-        el('button', { type: 'button', onclick: () => moveTo(s.startMs) }, time(s.startMs)),
-        el('strong', {}, `포인트를 남긴 사람 ${s.participants}명`)),
-      s.points.map(p => el('span', { class: 'chip' }, `${label(p)} ${p.participants}`)),
-      el('p', { class: 'soft' }, '공감순 감상'),
-      isOpen(s.startMs, s.endMs) ? impressionList(openList.items) : impressionList(s.preview),
-      s.impressionCount > s.preview.length && el('button', { type: 'button', class: 'plain', onclick: () => showList(s.startMs, s.endMs) },
-        isOpen(s.startMs, s.endMs) ? '접기' : `감상 ${s.impressionCount}편 모두 보기`),
-      el('button', {
-        type: 'button', class: 'plain', 'aria-expanded': String(recommended?.startMs === s.startMs), onclick: () => toggleRecommendations(s.startMs),
-      }, '이 구간에 포인트를 남긴 사람들의 다른 곡'),
-      recommended?.startMs === s.startMs && recommendationList(recommended.tracks))),
-    ...map.dotSeconds.map(s => el('article', { class: 'card' },
-      el('div', { class: 'line' }, el('button', { type: 'button', onclick: () => openDot(s) }, time(s * 1000)), el('span', { class: 'soft' }, '개별 재생 시점')),
-      isOpen(s * 1000, s * 1000 + 999) && impressionList(openList.items))));
+        s.impressionCount > s.preview.length && el('button', {
+          type: 'button', class: 'small', 'aria-haspopup': 'dialog', onclick: () => showList(s.startMs, s.endMs),
+        }, `감상 ${s.impressionCount}편 모두 보기`),
+        el('button', {
+          type: 'button', class: 'plain small', 'aria-haspopup': 'dialog', onclick: () => openRecommendations(s.startMs),
+        }, '이 구간에 포인트를 남긴 사람들의 다른 곡'))));
+  } else {
+    $('map').replaceChildren(...fill(
+      el('div', { class: 'focushead' },
+        el('button', { type: 'button', class: 'bigtime', onclick: () => moveTo(item.at), 'aria-label': `${time(item.at)}부터 듣기` }, time(item.at)),
+        el('small', {}, '개별 재생 시점')),
+      impressionList(openList?.items ?? [])));
+  }
+  tick();
 }
 
 // ---------- 시작
@@ -691,14 +1039,20 @@ async function addPending() {
 async function start() {
   // 로그인 화면을 다녀왔다면 듣던 위치와 필터를 되돌립니다.
   const login = pending.open(trackId);
-  if (login?.filter) $('filter').value = login.filter;
+  const [sentiment, element] = (login?.filter ?? '').split(':');
+  if (SENTIMENTS[sentiment] && ELEMENTS[element]) filter = login.filter;
   if (login && login.positionMs !== null && login.positionMs !== undefined) startAt = login.positionMs;
+  renderFilter();
   renderMine();
   const sharedLoaded = sharedKey ? loadShared() : null;
   try {
     await refreshMember();
     if (login && me) {
       await addPending();
+      if (login.mine) {
+        location.assign('/me/chills');
+        return;
+      }
       if (login.key) selected = login.key;
       if (login.share) sharing = login.share;
       if (login.report) reporting = login.report;
@@ -709,7 +1063,10 @@ async function start() {
     toast(e.message);
     renderAccount();
   }
+  // 하려던 동작이나 쓰던 글이 내 소름에 있으면 그곳을 보여 줍니다.
+  const resumeMine = selected || sharing;
   await loadMap();
+  if (resumeMine) showMine();
   if (login?.recommend !== undefined && me) await loadRecommendations(login.recommend);
   // 다른 탭에서 로그인한 상태라면 이 탭의 로그인 전 소름을 추가할지 묻습니다.
   offerPending();

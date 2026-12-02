@@ -4,6 +4,12 @@
 <body>
 <header th:replace="~{layout :: top}"></header>
 <main>
+  <div class="pagehead">
+    <div>
+      <p class="kicker"><i></i>솔음</p>
+      <h1 class="display">곡 찾기<b>.</b></h1>
+    </div>
+  </div>
   <form class="search" th:action="@{/}" method="get" role="search">
     <input type="search" name="q" maxlength="100" aria-label="검색어" placeholder="곡명, 가수명, 앨범명" th:value="${q}"
            th:autofocus="${q.isEmpty()}">

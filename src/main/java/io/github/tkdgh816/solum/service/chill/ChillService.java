@@ -7,6 +7,7 @@ import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -60,26 +61,31 @@ public class ChillService {
 	}
 
 	/**
-	 * 같은 key를 다시 보내면 처음 저장한 소름을 그대로 둡니다. 다른 회원의 기록에 이미 추가된 key는 건너뜁니다. 한 건의 충돌이
-	 * 나머지를 되돌리지 않도록 전체를 한 트랜잭션으로 묶지 않고 건마다 저장합니다.
+	 * 같은 key를 다시 보내면 처음 저장한 소름을 그대로 둡니다. 다른 회원의 기록에 이미 추가된 key와, 같은 초에 이미 내 소름이 있는
+	 * 소름은 건너뜁니다. 한 건의 충돌이 나머지를 되돌리지 않도록 전체를 한 트랜잭션으로 묶지 않고 건마다 저장합니다.
 	 */
 	public List<ChillResponse> mark(long memberId, long trackId, MarkChillsRequest request) {
 		catalog.requireTrack(trackId);
 		Instant now = Instant.now();
 		for (MarkChillsRequest.Item item : request.chills()) {
-			if (chills.existsByClientKey(item.key())) {
+			int positionMs = Chill.toSecond(item.positionMs());
+			if (chills.existsByClientKey(item.key()) || taken(memberId, trackId, positionMs)) {
 				continue;
 			}
 			Instant markedAt = item.markedAt().isAfter(now) ? now : item.markedAt();
 			try {
-				chills.saveAndFlush(new Chill(item.key(), memberId, trackId, item.positionMs(), markedAt));
+				chills.saveAndFlush(new Chill(item.key(), memberId, trackId, positionMs, markedAt));
 			} catch (DataIntegrityViolationException e) {
-				if (!chills.existsByClientKey(item.key())) {
+				if (!chills.existsByClientKey(item.key()) && !taken(memberId, trackId, positionMs)) {
 					throw e;
 				}
 			}
 		}
 		return transaction.execute(status -> mine(memberId, trackId));
+	}
+
+	private boolean taken(long memberId, long trackId, int positionMs) {
+		return chills.existsByMemberIdAndAlbumTrackIdAndPositionMs(memberId, trackId, positionMs);
 	}
 
 	@Transactional
@@ -104,18 +110,18 @@ public class ChillService {
 	@Transactional
 	public ChillResponse write(long memberId, long chillId, WriteImpressionRequest request) {
 		Chill chill = lockOwned(memberId, chillId);
-		chill.addImpression(new ImpressionBody(request.body()), request.pointIds(), Instant.now());
+		chill.addImpression(new ImpressionBody(request.body()), Instant.now());
 		return saved(chill);
 	}
 
-	@Transactional
+	@Transactional(isolation = Isolation.READ_COMMITTED)
 	public ChillResponse rewrite(long memberId, long impressionId, RewriteImpressionRequest request) {
 		Chill chill = lockOwnedByImpression(memberId, impressionId);
 		impression(chill, impressionId).rewrite(new ImpressionBody(request.body()), request.version());
 		return saved(chill);
 	}
 
-	@Transactional
+	@Transactional(isolation = Isolation.READ_COMMITTED)
 	public ChillResponse deleteImpression(long memberId, long impressionId) {
 		Chill chill = lockOwnedByImpression(memberId, impressionId);
 		chill.removeImpression(impression(chill, impressionId));
@@ -123,21 +129,21 @@ public class ChillService {
 	}
 
 	/** 감상 수정과 같은 잠금을 써서, 먼저 처리된 쪽을 기준으로 합니다. */
-	@Transactional
+	@Transactional(isolation = Isolation.READ_COMMITTED)
 	public AgreementResponse agree(long memberId, long impressionId, AgreeRequest request) {
 		Impression impression = lockImpression(impressionId);
 		impression.agree(memberId, request.version(), Instant.now());
 		return new AgreementResponse(impression.getAgreementCount(), true);
 	}
 
-	@Transactional
+	@Transactional(isolation = Isolation.READ_COMMITTED)
 	public AgreementResponse cancelAgreement(long memberId, long impressionId) {
 		Impression impression = lockImpression(impressionId);
 		impression.cancelAgreement(memberId);
 		return new AgreementResponse(impression.getAgreementCount(), false);
 	}
 
-	@Transactional
+	@Transactional(isolation = Isolation.READ_COMMITTED)
 	public void report(long memberId, long impressionId, ReportRequest request) {
 		lockImpression(impressionId).report(memberId, request.reason(), Instant.now());
 	}
@@ -166,6 +172,10 @@ public class ChillService {
 		return picker.tracks().stream().map(tracks::get).toList();
 	}
 
+	/**
+	 * 감상의 소름을 찾는 조회가 잠금보다 먼저 나갑니다. REPEATABLE READ에서는 이 조회가 스냅샷을 정해, 잠금을 기다리는 동안
+	 * 커밋된 수정이나 공감을 보지 못합니다. 그래서 감상 ID로 잠그는 메서드는 READ COMMITTED로 실행해 잠금을 얻은 뒤의 상태를 읽습니다.
+	 */
 	private Impression lockImpression(long impressionId) {
 		long chillId = impressions.findChillIdById(impressionId).orElseThrow(NotFoundException::new);
 		return impression(chills.findForUpdate(chillId).orElseThrow(NotFoundException::new), impressionId);

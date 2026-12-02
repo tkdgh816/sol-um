@@ -1,5 +1,6 @@
 const PLAYING = 1;
 const PAUSED = 2;
+const BUFFERING = 3;
 const NOT_STARTED = [-1, 5];
 
 /** YouTube 플레이어의 상태를 ‘소름을 남길 수 있는가’로 바꿉니다. */
@@ -15,6 +16,9 @@ export class RoomPlayer {
     this.failed = false;
     this.target = null;
     this.last = null;
+    /** 재생을 시작하기 전에 맞춰 둔 위치입니다. 영상을 다시 불러오는 동안 플레이어는 위치를 0으로 알려 줍니다. */
+    this.cued = null;
+    this.duration = 0;
     window.onYouTubeIframeAPIReady = () => this.create();
     const script = document.createElement('script');
     script.src = 'https://www.youtube.com/iframe_api';
@@ -37,6 +41,7 @@ export class RoomPlayer {
           this.state = e.data;
           if (e.data === PLAYING) {
             this.failed = false;
+            this.cued = null;
             this.onMove();
           }
           this.watch();
@@ -73,20 +78,41 @@ export class RoomPlayer {
     this.last = { at: now, seconds, state: this.state };
   }
 
+  /**
+   * 위치를 옮기는 중이거나 잠깐 버퍼링하는 동안에도 소름을 남길 수 있게 둡니다.
+   * 그사이 버튼을 껐다 켜면 재생 위치를 누를 때마다 버튼이 깜박입니다. 남기는 위치는 positionMs가 옮길 곳으로 맞춥니다.
+   */
   canMark() {
-    return this.ready && !this.failed && this.target === null && (this.state === PLAYING || this.state === PAUSED);
+    return this.ready && !this.failed && [PLAYING, PAUSED, BUFFERING].includes(this.state);
   }
 
   isPaused() {
     return this.state === PAUSED;
   }
 
+  isPlaying() {
+    return this.state === PLAYING;
+  }
+
+  /** 화면의 재생 버튼으로 재생하거나 멈춥니다. */
+  toggle() {
+    if (!this.ready || this.failed) return;
+    if (this.state === PLAYING) this.yt.pauseVideo();
+    else this.yt.playVideo();
+  }
+
   positionMs() {
+    if (this.cued !== null) return this.cued;
+    // 옮기는 중에는 플레이어가 아직 옮기기 전 위치를 알려 줄 수 있으므로 옮길 곳을 씁니다.
+    if (this.target !== null) return Math.floor(this.target.seconds * 1000);
     return Math.max(0, Math.floor(this.yt.getCurrentTime() * 1000));
   }
 
+  /** 영상을 다시 불러오는 동안에는 길이가 0으로 나오므로, 마지막으로 안 길이를 씁니다. */
   durationMs() {
-    return this.ready ? this.yt.getDuration() * 1000 : 0;
+    if (!this.ready) return 0;
+    this.duration = this.yt.getDuration() * 1000 || this.duration;
+    return this.duration;
   }
 
   /** 재생을 시작하기 전이면 위치만 맞추고, 시작은 사용자에게 맡깁니다. */
@@ -94,6 +120,7 @@ export class RoomPlayer {
     if (!this.ready || this.failed) return;
     const seconds = ms / 1000;
     if (NOT_STARTED.includes(this.state)) {
+      this.cued = Math.floor(ms);
       this.yt.cueVideoById({ videoId: this.videoId, startSeconds: seconds });
       return;
     }

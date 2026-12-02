@@ -56,13 +56,22 @@ function refresh(failedAccessToken) {
     const current = tokens.read();
     if (!current) return false;
     if (current.accessToken !== failedAccessToken) return true;
+    let issued;
     try {
-      tokens.save(await send('POST', '/api/auth/refresh', { refreshToken: current.refreshToken }, undefined, false));
-      return true;
+      issued = await send('POST', '/api/auth/refresh', { refreshToken: current.refreshToken }, undefined, false);
     } catch (e) {
+      // 연결이나 서버의 일시 장애는 로그인이 풀린 것이 아니므로 그대로 알립니다.
+      if (e.status === 0 || e.status >= 500) throw e;
       if (e.status === 401 && tokens.read()?.refreshToken === current.refreshToken) tokens.clear();
       return false;
     }
+    if (tokens.read()?.refreshToken === current.refreshToken) {
+      tokens.save(issued);
+      return true;
+    }
+    // 갱신하는 사이 다른 탭에서 로그아웃했거나 다른 회원이 로그인했습니다. 새 토큰은 저장하지 않고 서버에서도 끊습니다.
+    await authApi('logout', { refreshToken: issued.refreshToken }).catch(() => {});
+    return !!tokens.read();
   };
   return navigator.locks ? navigator.locks.request('solum.refresh', run) : run();
 }
@@ -96,6 +105,19 @@ export async function logout() {
   if (current) await authApi('logout', { refreshToken: current.refreshToken }).catch(() => {});
 }
 
+/**
+ * 한 회원의 정보만 보여 주는 화면에서 씁니다. 다른 탭에서 로그아웃하거나 다른 회원으로 로그인하면
+ * 이전 회원의 내용을 남기지 않도록 화면을 다시 엽니다. 토큰만 갱신된 경우는 그대로 둡니다.
+ */
+export function reloadOnMemberChange(shown) {
+  addEventListener('storage', async e => {
+    const me = shown();
+    if (e.key !== TOKENS || !me) return;
+    if (tokens.read() && (await currentMember().catch(() => me))?.id === me.id) return;
+    location.reload();
+  });
+}
+
 /** 로그인 뒤 돌아올 곳입니다. 다른 사이트로 보내지 않도록 이 서비스의 경로만 허용합니다. */
 export function returnTo() {
   const path = sessionStorage.getItem(RETURN_TO) ?? '';
@@ -121,6 +143,21 @@ export function el(tag, props = {}, ...children) {
 
 export function showAccount(me, onLogin, onLogout) {
   document.getElementById('account').replaceChildren(...(me
-    ? [me.admin && el('a', { href: '/admin' }, '운영'), el('a', { href: '/me/chills' }, '내가 남긴 소름'), el('a', { href: '/nickname' }, me.nickname), el('button', { type: 'button', class: 'plain', onclick: onLogout }, '로그아웃')]
+    ? [me.admin && el('a', { href: '/admin' }, '운영'), el('a', { href: '/nickname' }, me.nickname), el('button', { type: 'button', class: 'plain', onclick: onLogout }, '로그아웃')]
     : [el('button', { type: 'button', class: 'plain', onclick: onLogin }, '로그인')]).filter(Boolean));
+}
+
+let toastTimer;
+
+/** 화면 아래에 결과를 잠시 띄웁니다. 어느 위치에서 눌러도 보입니다. */
+export function toast(text) {
+  const node = document.getElementById('toast');
+  node.textContent = text;
+  clearTimeout(toastTimer);
+  if (text) toastTimer = setTimeout(() => { node.textContent = ''; }, 6000);
+}
+
+// 머리 메뉴에서 지금 보고 있는 화면을 표시합니다.
+for (const link of document.querySelectorAll('.menu a')) {
+  if (link.pathname === location.pathname) link.setAttribute('aria-current', 'page');
 }

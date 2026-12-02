@@ -1,5 +1,5 @@
-import { api, currentMember, el, goLogin, logout, showAccount } from './api.js';
-import { DELETE_CHILL_CONFIRM, label, time } from './labels.js';
+import { api, currentMember, el, goLogin, logout, reloadOnMemberChange, showAccount, toast } from './api.js';
+import { DELETE_CHILL_CONFIRM, pointChip, time } from './labels.js';
 import { leave } from './pending.js';
 
 // 감상실이 아닌 화면에 왔으므로 로그인 전 소름을 버립니다.
@@ -7,12 +7,13 @@ leave();
 addEventListener('pageshow', e => e.persisted && location.reload());
 
 const $ = id => document.getElementById(id);
-const toast = text => { $('toast').textContent = text; };
 
 let me = null;
 let tracks = [];
 let selected = null;
 let chills = [];
+
+reloadOnMemberChange(() => me);
 
 async function start() {
   try {
@@ -66,13 +67,13 @@ function renderChills() {
       el('a', { class: 'button', href: `/tracks/${selected.track.id}?t=${chill.positionMs}`, 'aria-label': `감상실에서 ${time(chill.positionMs)}부터 듣기` }, time(chill.positionMs)),
       el('small', { class: 'grow' }, new Date(chill.markedAt).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })),
       el('button', { type: 'button', class: 'plain', onclick: () => remove(chill) }, '삭제')),
-    chill.points.map(p => el('span', { class: 'chip' }, label(p))),
-    chill.impressions.map(i => el('p', { class: 'body' }, i.body))))
+    chill.points.map(p => pointChip(p)),
+    chill.impression && el('p', { class: 'body' }, chill.impression.body)))
     : [el('p', { class: 'empty' }, '조건에 맞는 소름이 없어요')]));
 }
 
 async function remove(chill) {
-  if ((chill.points.length || chill.impressions.length) && !confirm(DELETE_CHILL_CONFIRM)) return;
+  if ((chill.points.length || chill.impression) && !confirm(DELETE_CHILL_CONFIRM)) return;
   try {
     await api('DELETE', `/api/chills/${chill.id}`, undefined, me.id);
   } catch (e) {

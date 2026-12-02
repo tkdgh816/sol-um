@@ -4,7 +4,12 @@
 <body>
 <header th:replace="~{layout :: top}"></header>
 <main>
-  <h1>내가 남긴 소름</h1>
+  <div class="pagehead">
+    <div>
+      <p class="kicker"><i></i>기록</p>
+      <h1 class="display">내가 남긴 소름<b>.</b></h1>
+    </div>
+  </div>
   <p id="toast" class="toast" role="status" aria-live="polite"></p>
   <div id="tracks"></div>
   <section id="detail" hidden>

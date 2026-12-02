@@ -1,12 +1,13 @@
-import { api, currentMember, el, goLogin, logout, showAccount } from './api.js';
+import { api, currentMember, el, goLogin, logout, reloadOnMemberChange, showAccount, toast } from './api.js';
 import { REASONS, time } from './labels.js';
 import { leave } from './pending.js';
 
 leave();
 
 const $ = id => document.getElementById(id);
-const toast = text => { $('toast').textContent = text; };
 let me = null;
+
+reloadOnMemberChange(() => me);
 
 async function act(path) {
   try {

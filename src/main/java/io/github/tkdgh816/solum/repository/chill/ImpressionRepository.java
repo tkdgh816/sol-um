@@ -22,7 +22,7 @@ public interface ImpressionRepository extends JpaRepository<Impression, Long> {
 	@Query("""
 			select new io.github.tkdgh816.solum.domain.chillmap.ImpressionRecord(
 				i.id, c.memberId, c.positionMs, m.nickname, i.body, i.bodyVersion, p.sentiment, p.musicElement)
-			from Impression i join i.chill c join Member m on m.id = c.memberId join i.points p
+			from Impression i join i.chill c join Member m on m.id = c.memberId join c.points p
 			where c.albumTrackId = :trackId and c.positionMs between :fromMs and :toMs and i.hidden = false
 			order by c.positionMs, i.createdAt, i.id, p.id
 			""")
@@ -31,7 +31,7 @@ public interface ImpressionRepository extends JpaRepository<Impression, Long> {
 	@Query("""
 			select new io.github.tkdgh816.solum.domain.chillmap.ImpressionRecord(
 				i.id, c.memberId, c.positionMs, m.nickname, i.body, i.bodyVersion, p.sentiment, p.musicElement)
-			from Impression i join i.chill c join Member m on m.id = c.memberId join i.points p
+			from Impression i join i.chill c join Member m on m.id = c.memberId join c.points p
 			where c.id = :chillId and i.hidden = false
 			order by i.createdAt, i.id, p.id
 			""")
