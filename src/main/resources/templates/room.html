@@ -15,7 +15,7 @@
 
   <section class="hero" aria-label="듣기">
     <div class="player"><div id="player"></div></div>
-    <div>
+    <div class="herocopy">
       <p class="eyebrow"><a th:href="@{/albums/{id}(id=${track.albumId})}" th:text="${track.albumTitle}"></a></p>
       <h1 th:text="${track.title}"></h1>
       <p class="heroartist" th:text="${track.artistCredit}"></p>
@@ -25,15 +25,16 @@
         <input id="seek" class="seek" type="range" min="0" max="1000" step="1" value="0" aria-label="재생 위치" disabled>
         <span id="duration"></span>
       </div>
-      <p class="heronote">소름 지도에서 구간을 고르면 그 대목부터 들을 수 있어요</p>
-    </div>
-    <div class="heromark">
-      <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
-      <p class="marktitle">지금, 이 순간.</p>
-      <p id="hint" class="markhint">곡을 재생하면 소름을 남길 수 있어요</p>
-      <div class="markkeys">
-        <button id="chill" type="button" class="chill" disabled>소름 <kbd aria-hidden="true">Space</kbd></button>
-        <button id="mine-toggle" type="button" class="minetoggle" aria-expanded="false" aria-controls="mine-section">내 소름 <span id="mine-count" class="count" hidden></span></button>
+      <p class="heronote">재생 막대에서 위치를 고르면 그 대목 앞뒤 3초의 감상을 볼 수 있어요</p>
+      <div class="heromark">
+        <div class="marktext">
+          <p class="marktitle"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>지금, 이 순간.</p>
+          <p id="hint" class="markhint">곡을 재생하면 소름을 남길 수 있어요</p>
+        </div>
+        <div class="markkeys">
+          <button id="chill" type="button" class="chill" disabled>소름 <kbd aria-hidden="true">Space</kbd></button>
+          <button id="mine-toggle" type="button" class="minetoggle" aria-expanded="false" aria-controls="mine-section">내 소름 <span id="mine-count" class="count" hidden></span></button>
+        </div>
       </div>
     </div>
     <p id="unplayable" class="notice" hidden>지금은 이 곡을 재생할 수 없어요. 남겨진 감상은 읽을 수 있어요</p>
@@ -69,11 +70,15 @@
       <div id="axis" class="axis mono" aria-hidden="true"></div>
       <p class="legend" aria-hidden="true">
         <span><i class="seg"></i>소름이 모인 구간</span>
-        <span><i class="one"></i>개별 재생 시점</span>
+        <span><i class="one"></i>구간 밖의 소름</span>
         <span><i class="own"></i>내 소름</span>
         <span>포인트 <span class="chip good">좋음</span><span class="chip bad">아쉬움</span></span>
-        <span class="tip">봉우리를 누르면 감상을 볼 수 있어요</span>
+        <span class="tip">봉우리는 구간의 감상, 빈 곳은 그 대목 앞뒤 3초의 감상을 보여 줘요</span>
       </p>
+      <details id="segments-section" class="fold" open hidden>
+        <summary><h3>소름이 모인 구간</h3><span id="segments-meta" class="soft small"></span></summary>
+        <div id="segments" class="grid"></div>
+      </details>
     </section>
     <section class="card" aria-labelledby="focus-title">
       <div class="cardhead">
@@ -86,11 +91,6 @@
       <div id="map"></div>
     </section>
   </div>
-
-  <section id="segments-section" hidden>
-    <div class="sectionhead"><h2>소름이 모인 구간</h2><span id="segments-meta" class="soft small"></span></div>
-    <div id="segments" class="grid"></div>
-  </section>
 </main>
 <dialog id="recommend" class="sheet" aria-labelledby="recommend-title">
   <div class="sheetin">

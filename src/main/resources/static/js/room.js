@@ -1,5 +1,5 @@
 import { api, currentMember, el, goLogin, logout, showAccount, toast, tokens } from './api.js';
-import { DELETE_CHILL_CONFIRM, ELEMENTS, REASONS, SENTIMENTS, label, pointChip, time, toSecond, tone } from './labels.js';
+import { DELETE_CHILL_CONFIRM, ELEMENTS, REASONS, SENTIMENTS, elementDot, label, pointChip, time, toSecond, tone } from './labels.js';
 import * as pending from './pending.js';
 import { coverTone } from './cover.js';
 import { RoomPlayer } from './player.js';
@@ -26,7 +26,10 @@ let playerDuration = 0;
 let playhead = null;
 /** 필터에서 요소를 고를 때 함께 쓰는 감정입니다. */
 let filterSentiment = 'POSITIVE';
-/** ‘이 구간의 감상’에서 보고 있는 곳. kind는 'segment'나 'dot', at은 구간의 대표 시점이나 그 초의 시작입니다. 고른 위치 근처에 감상이 없으면 kind는 'position', at은 그 위치입니다. */
+/**
+ * 감상을 보고 있는 곳. 봉우리나 구간 카드로 고르면 kind는 'segment', at은 구간의 대표 시점입니다.
+ * 재생 막대나 지도의 빈 곳으로 고르면 kind는 'position', at은 그 위치이고 앞뒤 NEAR_MS의 감상을 봅니다.
+ */
 let focus = null;
 /** 재생 막대를 끌고 있는 동안에는 재생 위치로 덮어쓰지 않습니다. */
 let seeking = false;
@@ -42,6 +45,10 @@ let sharing = null;
 let shared = null;
 let map = { segments: [], dotSeconds: [] };
 let openList = null;
+/** 고른 대목의 감상 전체를 가운데 창으로 보고 있는지입니다. 구간은 openList가 있으면 보고 있는 것입니다. */
+let reading = false;
+/** 감상 카드에 먼저 보여 줄 대표 감상의 수입니다. 구간의 대표 감상은 서버가 같은 수로 줍니다. */
+const SHOWN = 3;
 let mapRequest = 0;
 let lastMarkedAt = -Infinity;
 /** 로그인 전 소름을 추가할지 답한 뒤 이어갈 동작입니다. 버리면 취소합니다. */
@@ -666,20 +673,35 @@ sheet.addEventListener('close', () => { recommended = null; });
 /** 구간의 감상 전체도 가운데에 띄웁니다. 감상의 시각을 누르면 닫고 그 대목으로 옮깁니다. */
 const reader = modal('reader');
 reader.addEventListener('close', () => {
-  if (focus?.kind !== 'segment' || !openList) return;
-  openList = null;
+  if (focus?.kind === 'position') {
+    if (!reading) return;
+    reading = false;
+  } else {
+    if (!openList) return;
+    openList = null;
+  }
   reporting = null;
   renderMap();
 });
 $('reader-list').addEventListener('click', e => e.target.closest('.time') && reader.close());
 
 function renderReader(segment) {
-  if (!segment || openList?.fromMs !== segment.startMs || openList.toMs !== segment.endMs) {
+  const position = focus?.kind === 'position' ? focus.at : null;
+  const open = position !== null ? reading && openList
+    : segment && openList?.fromMs === segment.startMs && openList.toMs === segment.endMs;
+  if (!open) {
     if (reader.open) reader.close();
     return;
   }
-  $('reader-time').textContent = `${time(segment.startMs)} 구간`;
-  $('reader-meta').textContent = `포인트를 남긴 사람 ${segment.participants}명 · 감상 ${segment.impressionCount}편 · 공감순`;
+  if (position !== null) {
+    $('reader-time').textContent = `${time(position)} 앞뒤 3초`;
+    $('reader-title').textContent = '이 대목의 감상';
+    $('reader-meta').textContent = `감상 ${openList.items.length}편`;
+  } else {
+    $('reader-time').textContent = `${time(segment.startMs)} 구간`;
+    $('reader-title').textContent = '이 구간의 감상';
+    $('reader-meta').textContent = `포인트를 남긴 사람 ${segment.participants}명 · 감상 ${segment.impressionCount}편 · 공감순`;
+  }
   $('reader-list').replaceChildren(...fill(impressionList(openList.items)));
   if (!reader.open) reader.showModal();
 }
@@ -735,19 +757,26 @@ const filterQuery = () => {
   return element ? `sentiment=${sentiment}&element=${element}` : '';
 };
 
-/** 요소 칩은 한 줄로 두고, 좋음과 아쉬움은 옆의 전환 버튼으로 고릅니다. */
+/**
+ * ‘전체’는 좋음과 아쉬움을 모두 봅니다. 그 옆에서 좋음이나 아쉬움을 먼저 정하고 요소를 고르면 그 포인트만 봅니다.
+ * 지금 무엇을 보고 있는지는 아래 한 줄로 적어 둡니다.
+ */
 function renderFilter() {
   const [sentiment, element] = filter.split(':');
   if (element) filterSentiment = sentiment;
-  const choice = (value, text, name) => el('button', {
-    type: 'button', class: 'chip', 'aria-pressed': String(filter === value), 'aria-label': name, onclick: () => setFilter(value),
-  }, text);
   $('filter').replaceChildren(
-    choice('', '전체', '전체'),
-    ...Object.entries(ELEMENTS).map(([e, text]) => choice(`${filterSentiment}:${e}`, text, `${SENTIMENTS[filterSentiment]} → ${text}`)),
+    el('button', { type: 'button', class: 'chip', 'aria-pressed': String(!element), onclick: () => setFilter('') }, '전체'),
+    el('span', { class: 'filtersep', 'aria-hidden': 'true' }),
     el('span', { class: 'switch' }, Object.entries(SENTIMENTS).map(([s, name]) => el('button', {
-      type: 'button', 'aria-pressed': String(filterSentiment === s), onclick: () => setSentiment(s),
-    }, name))));
+      type: 'button', 'data-tone': tone(s), 'aria-pressed': String(filterSentiment === s), onclick: () => setSentiment(s),
+    }, name))),
+    ...Object.entries(ELEMENTS).map(([e, text]) => el('button', {
+      type: 'button', class: 'chip', 'data-tone': tone(filterSentiment), 'aria-pressed': String(filter === `${filterSentiment}:${e}`),
+      'aria-label': `${SENTIMENTS[filterSentiment]} → ${text}`, onclick: () => setFilter(`${filterSentiment}:${e}`),
+    }, elementDot(e), text)),
+    el('p', { class: 'filternote soft small' }, element
+      ? `${SENTIMENTS[sentiment]} → ${ELEMENTS[element]} 포인트만 보고 있어요`
+      : `좋음과 아쉬움, 모든 요소의 포인트를 보고 있어요. 요소를 고르면 ${SENTIMENTS[filterSentiment]} 포인트만 볼 수 있어요`));
 }
 
 function setSentiment(sentiment) {
@@ -761,8 +790,8 @@ function setSentiment(sentiment) {
 function setFilter(value) {
   if (filter === value) return;
   filter = value;
-  // 개별 재생 시점을 보고 있었다면 새 필터로 그 초의 감상을 다시 읽습니다.
-  if (focus?.kind !== 'dot') openList = null;
+  // 고른 위치의 감상을 보고 있었다면 새 필터로 다시 읽습니다.
+  if (focus?.kind !== 'position') openList = null;
   recommended = null;
   reporting = null;
   renderFilter();
@@ -774,14 +803,16 @@ async function loadMap() {
   const filter = filterQuery();
   try {
     const loaded = await api('GET', `/api/tracks/${trackId}/map?${filter}`);
-    let list = openList;
+    const asked = openList;
+    let list = asked;
     if (list) {
       const items = await api('GET', `/api/tracks/${trackId}/impressions?fromMs=${list.fromMs}&toMs=${list.toMs}&${filter}`);
       list = { ...list, items };
     }
     if (request !== mapRequest) return;
     map = loaded;
-    openList = list;
+    // 읽는 사이에 다른 범위를 골랐으면 그쪽을 그대로 둡니다.
+    if (openList === asked) openList = list;
     settleFocus();
     renderTimeline();
     renderMap();
@@ -792,58 +823,61 @@ async function loadMap() {
 
 function showList(fromMs, toMs) {
   openList = openList?.fromMs === fromMs && openList.toMs === toMs ? null : { fromMs, toMs, items: [] };
-  loadMap();
+  loadList();
+}
+
+/** 지도는 바뀌지 않았으므로 다시 받지 않고, 보려는 범위의 감상만 읽습니다. */
+async function loadList() {
+  const asked = openList;
+  if (!asked) {
+    renderMap();
+    return;
+  }
+  try {
+    const items = await api('GET', `/api/tracks/${trackId}/impressions?fromMs=${asked.fromMs}&toMs=${asked.toMs}&${filterQuery()}`);
+    // 읽는 사이에 다른 범위를 골랐거나 지도를 새로 받았으면 그쪽 결과를 씁니다.
+    if (openList !== asked) return;
+    openList = { ...asked, items };
+    renderMap();
+  } catch (e) {
+    if (openList === asked) toast(e.message);
+  }
 }
 
 const isFocus = (kind, at) => focus?.kind === kind && focus.at === at;
 /** replaceChildren은 배열과 false를 글자로 바꿔 넣으므로, 넣기 전에 펴고 빈 값을 뺍니다. */
 const fill = (...nodes) => nodes.flat(Infinity).filter(n => n !== null && n !== undefined && n !== false);
 
-/** 구간과 개별 재생 시점을 재생순으로 늘어놓습니다. */
+/** 이전·다음 버튼으로 넘겨 볼 구간을 재생순으로 늘어놓습니다. */
 function stops() {
-  return [
-    ...map.segments.map(s => ({ kind: 'segment', at: s.startMs, segment: s })),
-    ...map.dotSeconds.map(s => ({ kind: 'dot', at: s * 1000 })),
-  ].sort((a, b) => a.at - b.at);
+  return map.segments.map(s => ({ kind: 'segment', at: s.startMs, segment: s })).sort((a, b) => a.at - b.at);
 }
+
+/** 고른 위치에서 이 거리 안의 감상을 함께 봅니다. */
+const NEAR_MS = 3000;
+const near = ms => ({ fromMs: Math.max(0, ms - NEAR_MS), toMs: ms + NEAR_MS });
 
 /** 지도가 바뀌면 보던 곳을 다시 찾습니다. 없으면 참여자가 가장 많은 구간을 봅니다. */
 function settleFocus() {
-  if (focus?.kind === 'position') {
-    openList = null;
-    return;
-  }
+  if (focus?.kind === 'position') return;
   const items = stops();
   let found = items.find(i => isFocus(i.kind, i.at));
-  if (!found && focus?.kind === 'segment') {
-    found = items.find(i => i.segment && i.segment.startMs <= focus.at && focus.at <= i.segment.endMs);
-  }
-  // 개별 재생 시점은 그 초의 감상을 읽어 둔 경우에만 봅니다.
-  if (found?.kind === 'dot' && openList?.fromMs !== found.at) found = undefined;
-  found ??= items.filter(i => i.segment).sort((a, b) => b.segment.participants - a.segment.participants || a.at - b.at)[0];
-  focus = found ? { kind: found.kind, at: found.at } : null;
-  const from = found?.segment ? found.segment.startMs : found?.at;
-  const to = found?.segment ? found.segment.endMs : found ? found.at + 999 : undefined;
-  if (openList && (openList.fromMs !== from || openList.toMs !== to)) openList = null;
+  if (!found && focus) found = items.find(i => i.segment.startMs <= focus.at && focus.at <= i.segment.endMs);
+  found ??= [...items].sort((a, b) => b.segment.participants - a.segment.participants || a.at - b.at)[0];
+  focus = found ? { kind: 'segment', at: found.at } : null;
+  if (openList && (openList.fromMs !== found?.segment.startMs || openList.toMs !== found?.segment.endMs)) openList = null;
 }
 
-/** 구간이나 개별 재생 시점을 골라 그 감상을 봅니다. seek이면 그 위치로 옮깁니다. */
-function focusOn(kind, at, seek) {
-  focus = { kind, at };
+/** 구간을 골라 그 감상을 봅니다. seek이면 그 위치로 옮깁니다. */
+function focusSegment(at, seek) {
+  focus = { kind: 'segment', at };
   reporting = null;
+  reading = false;
+  openList = null;
   if (seek) moveTo(at);
-  if (kind === 'dot') {
-    openList = { fromMs: at, toMs: at + 999, items: [] };
-    loadMap();
-  } else {
-    openList = null;
-    renderTimeline();
-    renderMap();
-  }
+  renderTimeline();
+  renderMap();
 }
-
-/** 이 거리 안에 구간이나 개별 재생 시점이 있으면 그 감상을 보여 줍니다. */
-const NEAR_MS = 5000;
 
 /** 재생 막대, 지도의 빈 곳, 내 소름과 공유받은 소름의 시점으로 고른 위치로 옮기고, 그 위치의 감상을 봅니다. */
 function listenFrom(ms) {
@@ -851,33 +885,18 @@ function listenFrom(ms) {
   focusAt(ms);
 }
 
-/**
- * 위치를 품은 구간, 그 초의 개별 재생 시점, 가까운 구간이나 시점 순으로 찾아 그 감상을 봅니다.
- * 가까이에 아무것도 없으면 그 위치에는 감상이 없다고 알려 줍니다.
- */
+/** 고른 위치 앞뒤의 감상을 읽어 봅니다. 구간 안이어도 구간 전체가 아니라 그 대목의 감상만 봅니다. */
 function focusAt(ms) {
-  const distance = item => item.segment
-    ? Math.max(0, item.segment.startMs - ms, ms - item.segment.endMs)
-    : Math.max(0, item.at - ms, ms - (item.at + 999));
-  const [nearest] = stops().map(item => ({ item, gap: distance(item) }))
-    .sort((a, b) => a.gap - b.gap || (b.item.segment ? 1 : 0) - (a.item.segment ? 1 : 0));
-  if (nearest && nearest.gap <= NEAR_MS) {
-    focusOn(nearest.item.kind, nearest.item.at, false);
-    return;
-  }
   focus = { kind: 'position', at: ms };
   reporting = null;
-  openList = null;
+  reading = false;
+  openList = { ...near(ms), items: [] };
   renderTimeline();
-  renderMap();
-}
-
-function openDot(second) {
-  focusOn('dot', second * 1000, true);
+  loadList();
 }
 
 function openSegment(segment) {
-  focusOn('segment', segment.startMs, true);
+  focusSegment(segment.startMs, true);
 }
 
 /** 이전·다음 버튼은 듣던 위치를 옮기지 않고 감상만 넘겨 봅니다. */
@@ -886,7 +905,7 @@ function step(by) {
   const next = focus?.kind === 'position'
     ? (by < 0 ? items.findLast(i => i.at < focus.at) : items.find(i => i.at > focus.at))
     : items[items.findIndex(i => isFocus(i.kind, i.at)) + by];
-  if (next) focusOn(next.kind, next.at, false);
+  if (next) focusSegment(next.at, false);
 }
 $('focus-prev').addEventListener('click', () => step(-1));
 $('focus-next').addEventListener('click', () => step(1));
@@ -915,7 +934,7 @@ function renderTimeline() {
   curve.innerHTML = `<svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">`
     + `<path class="area" d="M0,${CURVE_BASE} L${line} L1000,${CURVE_BASE} Z"/><path class="stroke" d="M${line}"/></svg>`;
   playhead = el('span', { class: 'playhead' });
-  $('timeline').replaceChildren(
+  $('timeline').replaceChildren(...fill(
     curve,
     ...bumps.map(b => el('button', {
       type: 'button', class: isFocus('segment', b.segment.startMs) ? 'peak on' : 'peak',
@@ -925,13 +944,13 @@ function renderTimeline() {
       'aria-pressed': String(isFocus('segment', b.segment.startMs)),
       onclick: () => openSegment(b.segment),
     })),
-    ...map.dotSeconds.map(s => el('button', {
-      type: 'button', class: isFocus('dot', s * 1000) ? 'dot on' : 'dot', style: `left:${left(s * 1000)}`,
-      title: time(s * 1000), 'aria-label': `${time(s * 1000)} 개별 재생 시점`, 'aria-pressed': String(isFocus('dot', s * 1000)),
-      onclick: () => openDot(s),
-    })),
+    // 구간 밖에 남은 소름은 누를 수 없는 옅은 눈금으로만 알립니다.
+    ...map.dotSeconds.map(s => el('span', { class: 'mark', style: `left:${left(s * 1000)}` })),
+    focus?.kind === 'position' && el('span', {
+      class: 'near', style: `left:${left(near(focus.at).fromMs)};width:${(near(focus.at).toMs - near(focus.at).fromMs) / duration * 100}%`,
+    }),
     ...ownChills().map(c => el('span', { class: c.before || c.unsaved ? 'tick loose' : 'tick', style: `left:${left(c.positionMs)}` })),
-    playhead);
+    playhead));
   $('axis').replaceChildren(...(duration > 1 ? [0, 0.25, 0.5, 0.75, 1].map(part => el('span', {}, time(duration * part))) : []));
   $('duration').textContent = playerDuration ? time(playerDuration) : '';
   $('seek').disabled = !playerDuration;
@@ -950,9 +969,20 @@ function tick() {
   $('now').textContent = time(ms);
   if (!seeking) $('seek').value = playerDuration ? Math.round(ms / playerDuration * 1000) : 0;
   for (const card of $('segments').children) {
-    card.classList.toggle('now', ms >= Number(card.dataset.from) && ms <= Number(card.dataset.to));
+    const inside = ms >= Number(card.dataset.from) && ms <= Number(card.dataset.to);
+    card.classList.toggle('now', inside);
+    // 구간에 들어선 순간에만 깜박입니다. 카드를 다시 그려도 같은 구간에서는 다시 깜박이지 않습니다.
+    if (inside && !playingIn.has(card.dataset.from)) card.classList.add('enter');
+    if (inside) {
+      playingIn.add(card.dataset.from);
+    } else {
+      playingIn.delete(card.dataset.from);
+      card.classList.remove('enter');
+    }
   }
 }
+/** 지금 재생 위치가 들어 있는 구간의 시작 시점입니다. */
+const playingIn = new Set();
 setInterval(tick, 250);
 
 // 지도의 빈 곳을 누르면 그 위치로 옮깁니다. 곡 길이를 알기 전에는 옮기지 않습니다.
@@ -962,7 +992,10 @@ $('timeline').addEventListener('click', e => {
   listenFrom(Math.floor((e.clientX - box.left) / box.width * duration));
 });
 
-/** 소름이 모인 구간을 재생순 카드로 보여 줍니다. 색 띠는 그 구간의 포인트를 좋음과 아쉬움의 색으로 나눈 것입니다. */
+/**
+ * 소름이 모인 구간을 재생순 카드로 보여 줍니다. 색 띠 윗줄은 좋음과 아쉬움의 비율을 한 칸씩으로,
+ * 아랫줄은 그 아래에 좋음의 요소, 아쉬움의 요소 순으로 포인트를 요소의 색으로 나눈 것입니다.
+ */
 function renderSegments() {
   $('segments-section').hidden = !map.segments.length;
   $('segments-meta').textContent = `구간 ${map.segments.length}곳 · 재생순`;
@@ -974,9 +1007,13 @@ function renderSegments() {
     },
     el('span', { class: 'segtime' }, time(s.startMs)),
     el('span', { class: 'soft small' }, `포인트를 남긴 사람 ${s.participants}명`),
-    el('span', { class: 'mix' }, s.points.map(p => el('i', {
-      class: tone(p.sentiment), style: `flex:${p.participants}`, title: `${label(p)} ${p.participants}명`,
-    }))),
+    el('span', { class: 'mixes' },
+      el('span', { class: 'mix' }, Object.keys(SENTIMENTS).map(sentiment => {
+        const share = s.points.filter(p => p.sentiment === sentiment).reduce((sum, p) => sum + p.participants, 0);
+        return share > 0 && el('i', { class: tone(sentiment), style: `flex:${share}`, title: SENTIMENTS[sentiment] });
+      })),
+      el('span', { class: 'mix' }, Object.keys(SENTIMENTS).flatMap(sentiment => s.points.filter(p => p.sentiment === sentiment))
+        .map(p => el('i', { class: `el-${p.element}`, style: `flex:${p.participants}`, title: `${label(p)} ${p.participants}명` })))),
     top && el('span', {}, pointChip(top, `${top.participants}명`)),
     s.preview[0] && el('span', { class: 'quote' }, `“${s.preview[0].body}”`));
   }));
@@ -989,16 +1026,33 @@ function renderMap() {
   const position = focus?.kind === 'position' ? focus.at : null;
   $('focus-prev').disabled = position !== null ? !items.some(i => i.at < position) : index <= 0;
   $('focus-next').disabled = position !== null ? !items.some(i => i.at > position) : !items.length || index === items.length - 1;
-  $('map-meta').textContent = items.length ? `구간 ${map.segments.length}곳 · 개별 재생 시점 ${map.dotSeconds.length}곳` : '';
+  $('map-meta').textContent = items.length ? `구간 ${map.segments.length}곳` : '';
+  $('focus-title').textContent = position !== null ? '이 대목의 감상' : '이 구간의 감상';
   renderSegments();
   renderRecommendations();
   renderReader(item?.segment);
-  if (!items.length) {
+  if (!items.length && !map.dotSeconds.length) {
     $('map').replaceChildren(el('p', { class: 'empty' }, '아직 포인트가 있는 소름이 없어요'));
   } else if (position !== null) {
-    $('map').replaceChildren(el('p', { class: 'empty' }, `${time(position)} 근처에는 아직 감상이 없어요. 이전·다음 버튼으로 가까운 구간을 볼 수 있어요`));
+    const list = openList?.items ?? [];
+    const around = map.segments.find(s => s.startMs <= position && position <= s.endMs);
+    $('map').replaceChildren(...fill(
+      el('div', { class: 'focushead' },
+        el('button', { type: 'button', class: 'bigtime', onclick: () => moveTo(position), 'aria-label': `${time(position)}부터 듣기` }, time(position)),
+        el('small', {}, `앞뒤 3초의 감상 ${list.length}편`)),
+      list.length ? impressionList(list.slice(0, SHOWN))
+        : el('p', { class: 'empty' }, `${time(position)} 앞뒤 3초에는 아직 감상이 없어요. 이전·다음 버튼으로 가까운 구간을 볼 수 있어요`),
+      (list.length > SHOWN || around) && el('div', { class: 'focusacts' },
+        list.length > SHOWN && el('button', {
+          type: 'button', class: 'morebtn', 'aria-haspopup': 'dialog', onclick: () => {
+            reading = true;
+            renderMap();
+          },
+        }, `감상 ${list.length}편 모두 보기`),
+        around && el('button', { type: 'button', class: 'morebtn', onclick: () => focusSegment(around.startMs, false) },
+          `${time(around.startMs)} 구간의 감상 ${around.impressionCount}편 보기`))));
   } else if (!item) {
-    $('map').replaceChildren(el('p', { class: 'empty' }, '지도에서 점을 누르면 그 순간의 감상을 볼 수 있어요'));
+    $('map').replaceChildren(el('p', { class: 'empty' }, '재생 막대나 지도에서 위치를 고르면 그 대목의 감상을 볼 수 있어요'));
   } else if (item.segment) {
     const s = item.segment;
     $('map').replaceChildren(...fill(
@@ -1007,20 +1061,14 @@ function renderMap() {
         el('small', {}, `포인트를 남긴 사람 ${s.participants}명 · 감상 ${s.impressionCount}편`)),
       el('div', { class: 'chips' }, s.points.map(p => pointChip(p, p.participants))),
       el('p', { class: 'soft small' }, '공감순 감상'),
-      impressionList(s.preview),
-      el('div', { class: 'line' },
-        s.impressionCount > s.preview.length && el('button', {
-          type: 'button', class: 'small', 'aria-haspopup': 'dialog', onclick: () => showList(s.startMs, s.endMs),
+      impressionList(s.preview.slice(0, SHOWN)),
+      el('div', { class: 'focusacts' },
+        s.impressionCount > Math.min(s.preview.length, SHOWN) && el('button', {
+          type: 'button', class: 'morebtn', 'aria-haspopup': 'dialog', onclick: () => showList(s.startMs, s.endMs),
         }, `감상 ${s.impressionCount}편 모두 보기`),
         el('button', {
-          type: 'button', class: 'plain small', 'aria-haspopup': 'dialog', onclick: () => openRecommendations(s.startMs),
-        }, '이 구간에 포인트를 남긴 사람들의 다른 곡'))));
-  } else {
-    $('map').replaceChildren(...fill(
-      el('div', { class: 'focushead' },
-        el('button', { type: 'button', class: 'bigtime', onclick: () => moveTo(item.at), 'aria-label': `${time(item.at)}부터 듣기` }, time(item.at)),
-        el('small', {}, '개별 재생 시점')),
-      impressionList(openList?.items ?? [])));
+          type: 'button', class: 'primary recbtn', 'aria-haspopup': 'dialog', onclick: () => openRecommendations(s.startMs),
+        }, el('span', {}, '이 구간에 포인트를 남긴 사람들의 다른 곡'), el('span', { 'aria-hidden': 'true' }, '→')))));
   }
   tick();
 }

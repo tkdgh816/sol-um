@@ -175,13 +175,17 @@ button.chip[aria-pressed=true] { background: var(--accent); border-color: var(--
 .wave { display: flex; align-items: center; gap: 3px; height: 20px; }
 .wave i { width: 2.5px; border-radius: 2px; background: var(--hot); }
 .wave i:nth-child(1) { height: 6px; } .wave i:nth-child(2) { height: 14px; } .wave i:nth-child(3) { height: 20px; } .wave i:nth-child(4) { height: 10px; } .wave i:nth-child(5) { height: 16px; } .wave i:nth-child(6) { height: 7px; }
-.marktitle { margin: 10px 0 2px; font-size: 1.3rem; font-weight: 800; letter-spacing: -.03em; }
-.markhint { margin: 0 0 14px; font-size: .9rem; color: var(--hero-soft); }
+/* 소름 남기기: 재생 막대 아래에 안내와 두 버튼을 한 줄로 둡니다 */
+.heromark { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 20px; margin-top: 20px; padding-top: 18px; border-top: 1px solid rgb(255 255 255 / .12); }
+.marktext { flex: 1 1 200px; min-width: 0; }
+.marktitle { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 1.2rem; font-weight: 800; letter-spacing: -.03em; }
+.markhint { margin: 2px 0 0; font-size: .9rem; color: var(--hero-soft); }
 .chill { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 8px 22px; border-color: var(--hot); background: var(--grad-hot); color: var(--on-hot); font-size: 1.05rem; font-weight: 700; box-shadow: 0 8px 22px -8px rgb(240 100 63 / .65), inset 0 1px 0 rgb(255 255 255 / .25); }
 .chill:hover:not(:disabled) { border-color: var(--hero-ink); }
 .chill:active:not(:disabled) { transform: scale(.98); }
 .chill:disabled { box-shadow: none; }
-.markkeys { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.markkeys { display: flex; gap: 8px; align-items: center; }
+.markkeys button { white-space: nowrap; }
 .minetoggle { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 16px; border-color: rgb(255 255 255 / .28); background: rgb(255 255 255 / .06); color: var(--hero-ink); }
 .minetoggle:hover:not(:disabled) { border-color: var(--hero-ink); }
 .minetoggle[aria-expanded=true] { background: rgb(255 255 255 / .18); border-color: var(--hero-ink); }
@@ -189,18 +193,41 @@ button.chip[aria-pressed=true] { background: var(--accent); border-color: var(--
 .chill kbd { padding: 1px 6px; border: 1px solid currentColor; border-radius: 5px; font: 500 .68rem var(--mono); opacity: .7; }
 .hero .notice { grid-column: 1 / -1; margin: 0; background: rgb(255 255 255 / .1); }
 @media (min-width: 920px) {
-  .hero { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 3fr); align-items: center; gap: 28px; padding: 26px 34px; }
-  .heromark { align-self: stretch; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding-left: 30px; border-left: 1px solid rgb(255 255 255 / .12); }
+  .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 34px; padding: 26px 34px; }
 }
 
 /* 감상실: 소름 지도와 구간의 감상 */
 .duo { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); margin-top: 20px; }
 .duo > .card { margin: 0; padding: 22px 24px; }
-@media (min-width: 920px) { .duo { grid-template-columns: minmax(0, 13fr) minmax(0, 7fr); align-items: start; } }
+/* 왼쪽은 지도와 그 안의 구간 카드, 오른쪽은 고른 구간의 감상입니다. 왼쪽을 훑는 동안 감상은 화면에 남습니다 */
+@media (min-width: 920px) {
+  .duo { grid-template-columns: minmax(0, 13fr) minmax(0, 7fr); align-items: start; }
+  .duo > .card:last-child { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+}
+/* 소름이 모인 구간: 지도 카드 안에서 펴고 접습니다 */
+.fold { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.fold summary { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; cursor: pointer; list-style: none; border-radius: var(--radius); }
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary::after { content: "펼치기"; margin-left: auto; font-size: .85rem; font-weight: 600; color: var(--soft); }
+.fold[open] summary::after { content: "접기"; }
+.fold summary:hover::after { color: var(--ink); text-decoration: underline; }
+.fold h3 { margin: 0; font-size: 1.1rem; font-weight: 800; letter-spacing: -.03em; }
+.fold .grid { margin-top: 14px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.fold .segcard { background: var(--bg); }
+/* 지도 필터: 전체 | 좋음·아쉬움 전환 + 요소. 고른 요소는 좋음이면 주홍, 아쉬움이면 청회색으로 칠합니다 */
 .filters { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.switch { display: inline-flex; margin-left: auto; border: 1px solid var(--line); border-radius: var(--pill); overflow: hidden; }
+.filtersep { width: 1px; height: 22px; margin: 0 6px; background: var(--line); }
+.filternote { flex-basis: 100%; margin: 4px 0 0; }
+.switch { display: inline-flex; margin-right: 4px; border: 1px solid var(--line); border-radius: var(--pill); overflow: hidden; }
 .switch button { min-height: 30px; padding: 2px 12px; border: 0; border-radius: 0; background: none; color: var(--soft); font-size: .82rem; }
-.switch button[aria-pressed=true] { background: var(--accent-soft); color: var(--ink); }
+.switch button[aria-pressed=true] { background: var(--good-soft); color: var(--good-ink); }
+.switch button[data-tone=bad][aria-pressed=true] { background: var(--bad-soft); color: var(--bad-ink); }
+.filters button.chip[data-tone=bad][aria-pressed=true] { background: var(--bad); border-color: var(--bad); color: var(--bg); }
+/* 요소의 색. 좋음의 주홍, 아쉬움의 청회색과 겹치지 않는 색을 씁니다 */
+.el-MELODY { --el: #d9a013; } .el-LYRICS { --el: #3f9a63; } .el-VOCAL { --el: #cf5596; } .el-MOOD { --el: #7f63cf; }
+.el-INSTRUMENT { --el: #1f9aa0; } .el-RHYTHM { --el: #8c9a22; } .el-HARMONY { --el: #9a6a45; }
+.eldot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--el); vertical-align: 1px; }
+button.chip[aria-pressed=true] .eldot { box-shadow: 0 0 0 1.5px currentColor; }
 .plot { position: relative; height: 150px; margin-top: 40px; border-bottom: 1px solid var(--line); cursor: pointer; background-image: linear-gradient(to right, var(--line) 1px, transparent 1px); background-size: 25% 100%; }
 .curve, .curve svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .curve .area { fill: var(--accent); opacity: .22; }
@@ -210,8 +237,10 @@ button.chip[aria-pressed=true] { background: var(--accent); border-color: var(--
 .peak { width: 11px; height: 11px; border: 2px solid var(--accent); background: var(--card); }
 .peak.on { width: 13px; height: 13px; background: var(--accent); }
 .peak.on::after { content: attr(data-time); position: absolute; left: 50%; bottom: calc(100% + 9px); transform: translateX(-50%); padding: 2px 7px; border-radius: 6px; background: var(--ink); color: var(--bg); font: 600 .72rem var(--mono); white-space: nowrap; }
-.plot .dot { top: 94%; width: 9px; height: 9px; border: 0; background: var(--soft); }
-.plot .dot.on { background: var(--ink); outline: 2px solid var(--accent); }
+/* 구간 밖에 남은 소름은 누를 수 없는 옅은 눈금으로만 알립니다 */
+.plot .mark { position: absolute; top: 94%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: var(--soft); opacity: .4; pointer-events: none; }
+/* 고른 위치의 앞뒤 3초입니다. 이 범위의 감상을 옆에서 봅니다 */
+.plot .near { position: absolute; top: 0; bottom: 0; min-width: 6px; background: color-mix(in srgb, var(--accent) 12%, transparent); border-inline: 1px dashed var(--accent); pointer-events: none; }
 .plot .tick { position: absolute; bottom: 0; width: 3px; height: 10px; margin-left: -1px; border-radius: 2px 2px 0 0; background: var(--ink); pointer-events: none; }
 .plot .tick.loose { background: var(--soft); }
 .plot .playhead { position: absolute; top: -8px; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; }
@@ -219,7 +248,7 @@ button.chip[aria-pressed=true] { background: var(--accent); border-color: var(--
 .legend { display: flex; gap: 4px 16px; flex-wrap: wrap; margin: 10px 0 0; font-size: .8rem; color: var(--soft); }
 .legend i { display: inline-block; vertical-align: middle; margin-right: 5px; }
 .legend .seg { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--accent); }
-.legend .one { width: 8px; height: 8px; border-radius: 50%; background: var(--soft); }
+.legend .one { width: 5px; height: 5px; border-radius: 50%; background: var(--soft); opacity: .4; }
 .legend .own { width: 3px; height: 10px; background: var(--ink); }
 .legend .tip { margin-left: auto; }
 .legend .chip { margin: 0 2px 0 0; font-size: .78rem; }
@@ -230,6 +259,12 @@ button.chip[aria-pressed=true] { background: var(--accent); border-color: var(--
 .focushead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
 .body { white-space: pre-wrap; margin: 4px 0; }
 .impression { padding: 12px 0 8px; border-top: 1px solid var(--line); }
+/* 감상 목록 아래의 버튼들입니다. 감상과 헷갈리지 않게 선으로 가르고 카드 너비를 채웁니다. */
+.focusacts { display: grid; gap: 10px; margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+.focusacts button { width: 100%; min-height: 46px; }
+.morebtn { background: var(--inset); color: var(--ink); }
+.morebtn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.recbtn { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; text-align: left; font-weight: 700; box-shadow: 0 8px 20px -10px var(--accent), inset 0 1px 0 rgb(255 255 255 / .18); }
 .agree { min-height: 30px; padding: 2px 12px; border-radius: var(--pill); font-size: .88rem; }
 .agree[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); }
 .report { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
@@ -266,12 +301,15 @@ button.chip[aria-pressed=true] { background: var(--accent); border-color: var(--
 .segcard { display: grid; gap: 6px; align-content: start; min-height: 0; padding: 16px 18px; border-radius: var(--radius-card); text-align: left; font-weight: 400; }
 .segcard:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 10px 24px -16px rgb(107 42 28 / .5); }
 .segcard.on { border-color: var(--accent); background: var(--accent-soft); }
-/* 고르지 않은 카드가 지금 듣는 구간이면 위쪽 선으로 알립니다. 고른 카드는 이미 색으로 칠해져 있어 선을 긋지 않습니다 */
-.segcard.now:not(.on) { box-shadow: inset 0 3px 0 var(--accent); }
+/* 재생이 구간에 들어서면 테두리 빛이 세 번 깜박입니다. 고른 카드는 면을 칠하므로 서로 구분됩니다 */
+.segcard.enter { animation: nowblink .6s ease-in-out 3; }
+@keyframes nowblink { 50% { border-color: var(--hot); box-shadow: 0 0 0 3px color-mix(in srgb, var(--hot) 55%, transparent), 0 0 24px -4px var(--hot); } }
+@media (prefers-reduced-motion: reduce) { .segcard.now { outline: 2px dashed var(--hot); outline-offset: 2px; } }
 .segtime { font: 700 1.25rem var(--mono); }
 .segcard.on .segtime { color: var(--accent); }
-.mix { display: flex; gap: 2px; height: 4px; margin: 4px 0; }
-.mix i { border-radius: 2px; }
+.mixes { display: grid; gap: 2px; margin: 4px 0; }
+.mix { display: flex; gap: 2px; height: 4px; }
+.mix i { border-radius: 2px; background: var(--el); }
 .mix i.good { background: var(--good); }
 .mix i.bad { background: var(--bad); }
 .quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; color: var(--soft); font-size: .9rem; }
