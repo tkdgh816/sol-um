@@ -30,7 +30,8 @@ CREATE TABLE catalog_csv (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
 -- 값 안의 큰따옴표는 두 번 적혀 있고("") 역슬래시는 글자 그대로입니다.
-LOAD DATA LOCAL INFILE 'src/main/resources/catalog/album_tracks.csv'
+-- 줄 끝은 LF여야 합니다. Windows에서도 LF로 받도록 .gitattributes에 정해 두었습니다.
+LOAD DATA LOCAL INFILE 'db/catalog/album_tracks.csv'
 INTO TABLE catalog_csv
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ',' ENCLOSED BY '"' ESCAPED BY ''
