@@ -6,11 +6,10 @@ import java.util.Optional;
 
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
 import io.github.tkdgh816.solum.domain.catalog.AlbumTrack;
 
-public interface AlbumTrackRepository extends JpaRepository<AlbumTrack, Long>, JpaSpecificationExecutor<AlbumTrack> {
+public interface AlbumTrackRepository extends JpaRepository<AlbumTrack, Long> {
 
 	@EntityGraph(attributePaths = "album")
 	Optional<AlbumTrack> findWithAlbumById(Long id);

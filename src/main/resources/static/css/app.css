@@ -119,6 +119,14 @@ a.row:hover { background: var(--card); border-radius: var(--radius-card); border
 .text strong { font-size: 1.08rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.35; }
 .text > span { color: var(--soft); }
 .pager { display: flex; gap: 20px; margin-top: 14px; font-weight: 600; color: var(--accent); }
+.sectionhead .more { font-weight: 600; color: var(--accent); text-decoration: none; }
+.sectionhead .more:hover { text-decoration: underline; }
+.sectionhead + .lead { margin: 0 0 6px; font-size: .88rem; }
+/* 곡 찾기 결과의 정렬입니다. 지금 정렬은 채워서 보여 줍니다 */
+.sorts { display: flex; gap: 8px; margin: 8px 0 14px; }
+.sorts a { display: inline-flex; align-items: center; min-height: 34px; padding: 2px 14px; border: 1px solid var(--line); border-radius: var(--pill); background: var(--card); font-size: .9rem; font-weight: 600; text-decoration: none; color: var(--ink); }
+.sorts a:hover { border-color: var(--control); }
+.sorts a[aria-current=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .rowbutton { width: calc(100% + 24px); min-height: 0; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; }
 .rowbutton:hover:not(:disabled) { background: var(--card); }
 .rowbutton[aria-pressed=true] { background: var(--accent-soft); border-radius: var(--radius-card); border-bottom-color: transparent; }

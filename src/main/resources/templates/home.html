@@ -20,33 +20,17 @@
     <ul th:replace="~{layout :: tracks(${recent}, 'album')}"></ul>
   </section>
   <th:block th:unless="${q.isEmpty()}">
-    <p class="empty" th:if="${tracks.items.isEmpty() and albums.items.isEmpty() and trackPage == 0 and albumPage == 0}">찾는 곡이 없어요</p>
-    <section th:if="${!tracks.items.isEmpty() or trackPage > 0}">
-      <h2>수록곡</h2>
-      <ul th:replace="~{layout :: tracks(${tracks.items}, 'full')}"></ul>
-      <p class="pager">
-        <a th:if="${trackPage > 0}" th:href="@{/(q=${q},trackPage=${trackPage - 1},albumPage=${albumPage})}">이전</a>
-        <a th:if="${tracks.hasNext}" th:href="@{/(q=${q},trackPage=${trackPage + 1},albumPage=${albumPage})}">다음 20곡</a>
-      </p>
-    </section>
-    <section th:if="${!albums.items.isEmpty() or albumPage > 0}">
-      <h2>앨범</h2>
+    <p class="empty" th:if="${#lists.isEmpty(sections.?[!page.items.isEmpty()])}">찾는 곡이 없어요</p>
+    <section th:each="s : ${sections}" th:unless="${s.page.items.isEmpty()}">
+      <div class="sectionhead">
+        <h2 th:text="${s.kind.label()}"></h2>
+        <a class="more" th:if="${s.page.hasNext}" th:href="@{/search/{kind}(kind=${s.kind.path()},q=${q})}"
+           th:aria-label="|${s.kind.label()} 더 보기|">더 보기</a>
+      </div>
+      <p class="lead">소름이 많은 순</p>
       <ul class="rows">
-        <li th:each="a : ${albums.items}">
-          <a class="row" th:href="@{/albums/{id}(id=${a.id})}">
-            <img class="cover" alt="" loading="lazy" th:src="|https://i.ytimg.com/vi/${a.coverVideoId}/mqdefault.jpg|">
-            <span class="text">
-              <strong th:text="${a.title}"></strong>
-              <span th:text="${a.artistLabel}"></span>
-              <small th:text="|${a.releaseDate} · 등록된 곡 ${a.trackCount}곡|"></small>
-            </span>
-          </a>
-        </li>
+        <th:block th:replace="~{layout :: results(${s.kind}, ${s.page.items})}"></th:block>
       </ul>
-      <p class="pager">
-        <a th:if="${albumPage > 0}" th:href="@{/(q=${q},trackPage=${trackPage},albumPage=${albumPage - 1})}">이전</a>
-        <a th:if="${albums.hasNext}" th:href="@{/(q=${q},trackPage=${trackPage},albumPage=${albumPage + 1})}">다음 20장</a>
-      </p>
     </section>
   </th:block>
 </main>

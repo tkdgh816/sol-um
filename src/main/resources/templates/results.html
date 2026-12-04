@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(|${artist ?: kind.label()} · 솔음|)}"></head>
+<body>
+<header th:replace="~{layout :: top}"></header>
+<main>
+  <div class="pagehead">
+    <div>
+      <p class="kicker" th:if="${artist}"><i></i>아티스트</p>
+      <p class="kicker" th:unless="${artist}"><i></i><a th:href="@{/(q=${q})}" th:text="|‘${q}’ 검색 결과|"></a></p>
+      <h1 class="display" th:text="${artist ?: kind.label()}"></h1>
+    </div>
+  </div>
+  <form class="search" th:unless="${artist}" th:action="@{/search/{kind}(kind=${kind.path()})}" method="get" role="search">
+    <input type="search" name="q" maxlength="100" aria-label="검색어" th:placeholder="|${kind.label()} 찾기|" th:value="${q}">
+    <input type="hidden" name="sort" th:value="${sort}">
+    <button>검색</button>
+  </form>
+  <nav class="sorts" aria-label="정렬">
+    <a th:href="@{/search/{kind}(kind=${kind.path()},q=${q},artist=${artist},sort='chills')}"
+       th:aria-current="${sort == 'chills'} ? 'true' : null">소름순</a>
+    <a th:href="@{/search/{kind}(kind=${kind.path()},q=${q},artist=${artist},sort='name')}"
+       th:aria-current="${sort == 'name'} ? 'true' : null">이름순</a>
+  </nav>
+  <p class="empty" th:if="${result.items.isEmpty()}">찾는 결과가 없어요</p>
+  <ul class="rows" id="results" th:fragment="rows"
+      th:attr="data-next=${result.hasNext} ? @{/search/{kind}/rows(kind=${kind.path()},q=${q},artist=${artist},sort=${sort},page=${page + 1})} : ''">
+    <th:block th:replace="~{layout :: results(${kind}, ${result.items})}"></th:block>
+  </ul>
+  <p class="pager"><button type="button" class="morebtn wide" id="more" hidden>더 보기</button></p>
+  <p id="toast" class="toast" role="status" aria-live="polite"></p>
+</main>
+<script type="module" th:src="@{/js/page.js}"></script>
+<script type="module" th:src="@{/js/results.js}"></script>
+</body>
+</html>

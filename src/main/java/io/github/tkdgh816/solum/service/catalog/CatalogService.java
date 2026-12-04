@@ -6,35 +6,35 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.jpa.domain.Specification;
-import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import io.github.tkdgh816.solum.domain.catalog.AlbumTrack;
+import io.github.tkdgh816.solum.domain.catalog.SearchSort;
 import io.github.tkdgh816.solum.domain.catalog.SearchText;
 import io.github.tkdgh816.solum.domain.common.NotFoundException;
 import io.github.tkdgh816.solum.dto.response.AlbumDetailResponse;
 import io.github.tkdgh816.solum.dto.response.AlbumResponse;
+import io.github.tkdgh816.solum.dto.response.AlbumResult;
+import io.github.tkdgh816.solum.dto.response.ArtistResult;
 import io.github.tkdgh816.solum.dto.response.PageResponse;
 import io.github.tkdgh816.solum.dto.response.TrackResponse;
+import io.github.tkdgh816.solum.dto.response.TrackResult;
 import io.github.tkdgh816.solum.repository.catalog.AlbumRepository;
 import io.github.tkdgh816.solum.repository.catalog.AlbumTrackRepository;
-import io.github.tkdgh816.solum.repository.catalog.CatalogSpecifications;
+import io.github.tkdgh816.solum.repository.catalog.CatalogSearchRepository;
 
 @Service
 @Transactional(readOnly = true)
 public class CatalogService {
 
-	private static final int PAGE_SIZE = 20;
-
 	private final AlbumRepository albums;
 	private final AlbumTrackRepository tracks;
+	private final CatalogSearchRepository search;
 
-	public CatalogService(AlbumRepository albums, AlbumTrackRepository tracks) {
+	public CatalogService(AlbumRepository albums, AlbumTrackRepository tracks, CatalogSearchRepository search) {
 		this.albums = albums;
 		this.tracks = tracks;
+		this.search = search;
 	}
 
 	public TrackResponse track(long id) {
@@ -58,24 +58,22 @@ public class CatalogService {
 				.collect(Collectors.toMap(TrackResponse::id, Function.identity()));
 	}
 
-	public PageResponse<TrackResponse> searchTracks(String query, int page) {
-		Specification<AlbumTrack> matching = CatalogSpecifications.matching(query, "titleKey", "title", "artistCredit",
-				"id");
-		return search(tracks, matching.and(CatalogSpecifications.fetching("album")), query, page, TrackResponse::from);
-	}
-
-	public PageResponse<AlbumResponse> searchAlbums(String query, int page) {
-		return search(albums, CatalogSpecifications.matching(query, "titleKey", "title", "artistLabel", "id"), query,
-				page, AlbumResponse::from);
-	}
-
-	/** 전체 건수를 세지 않고 다음 쪽이 있는지만 확인합니다. */
-	private static <E, T> PageResponse<T> search(JpaSpecificationExecutor<E> repository,
-			Specification<E> specification, String query, int page, Function<E, T> mapper) {
-		if (SearchText.words(query).isEmpty()) {
-			return new PageResponse<>(List.of(), false);
+	/** offset부터 size건을 읽습니다. artist가 있으면 그 아티스트의 수록곡만 찾으며, 이때는 검색어가 없어도 됩니다. */
+	public PageResponse<TrackResult> searchTracks(String query, String artist, SearchSort sort, int offset, int size) {
+		List<String> words = SearchText.words(query);
+		if (words.isEmpty() && artist == null) {
+			return PageResponse.empty();
 		}
-		return PageResponse.from(repository.findBy(specification, q -> q.slice(PageRequest.of(page, PAGE_SIZE))),
-				mapper);
+		return PageResponse.of(search.tracks(words, artist, sort, offset, size + 1), size);
+	}
+
+	public PageResponse<ArtistResult> searchArtists(String query, SearchSort sort, int offset, int size) {
+		List<String> words = SearchText.words(query);
+		return words.isEmpty() ? PageResponse.empty() : PageResponse.of(search.artists(words, sort, offset, size + 1), size);
+	}
+
+	public PageResponse<AlbumResult> searchAlbums(String query, SearchSort sort, int offset, int size) {
+		List<String> words = SearchText.words(query);
+		return words.isEmpty() ? PageResponse.empty() : PageResponse.of(search.albums(words, sort, offset, size + 1), size);
 	}
 }

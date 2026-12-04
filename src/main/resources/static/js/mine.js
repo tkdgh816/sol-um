@@ -19,7 +19,7 @@ async function start() {
   try {
     me = await currentMember();
     if (!me) {
-      goLogin();
+      goLogin({ required: true });
       return;
     }
     showAccount(me, goLogin, async () => {

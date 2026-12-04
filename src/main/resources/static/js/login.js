@@ -1,4 +1,4 @@
-import { api, authApi, currentMember, returnTo, tokens } from './api.js';
+import { api, authApi, backFromLogin, currentMember, returnTo, tokens } from './api.js';
 
 const page = document.body.dataset.page;
 const $ = id => document.getElementById(id);
@@ -24,7 +24,7 @@ async function done() {
 }
 
 async function login() {
-  $('back').href = returnTo();
+  $('back').href = backFromLogin();
   if (await currentMember().catch(() => null)) leave();
 }
 

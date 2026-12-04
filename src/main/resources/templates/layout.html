@@ -32,5 +32,37 @@
     </a>
   </li>
 </ul>
+<!-- 곡 찾기 결과의 줄입니다. 첫 화면, 갈래별 화면, 이어 불러온 쪽이 함께 씁니다. -->
+<th:block th:fragment="results(kind, items)">
+  <li th:each="t : ${items}" th:if="${kind.path() == 'tracks'}">
+    <a class="row" th:href="@{/tracks/{id}(id=${t.id})}">
+      <img class="cover" alt="" loading="lazy" th:src="|https://i.ytimg.com/vi/${t.youtubeVideoId}/mqdefault.jpg|">
+      <span class="text">
+        <strong th:text="${t.title}"></strong>
+        <span th:text="${t.artistCredit}"></span>
+        <small th:text="|${t.albumTitle} · ${t.releaseDate} · 소름 ${t.chillCount}개|"></small>
+      </span>
+    </a>
+  </li>
+  <li th:each="a : ${items}" th:if="${kind.path() == 'artists'}">
+    <a class="row" th:href="@{/search/tracks(artist=${a.name})}">
+      <img class="cover" alt="" loading="lazy" th:src="|https://i.ytimg.com/vi/${a.coverVideoId}/mqdefault.jpg|">
+      <span class="text">
+        <strong th:text="${a.name}"></strong>
+        <small th:text="|수록곡 ${a.trackCount}곡 · 소름 ${a.chillCount}개|"></small>
+      </span>
+    </a>
+  </li>
+  <li th:each="a : ${items}" th:if="${kind.path() == 'albums'}">
+    <a class="row" th:href="@{/albums/{id}(id=${a.id})}">
+      <img class="cover" alt="" loading="lazy" th:src="|https://i.ytimg.com/vi/${a.coverVideoId}/mqdefault.jpg|">
+      <span class="text">
+        <strong th:text="${a.title}"></strong>
+        <span th:text="${a.artistLabel}"></span>
+        <small th:text="|${a.releaseDate} · 등록된 곡 ${a.trackCount}곡 · 소름 ${a.chillCount}개|"></small>
+      </span>
+    </a>
+  </li>
+</th:block>
 </body>
 </html>

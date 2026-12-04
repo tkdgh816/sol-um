@@ -1,5 +1,6 @@
 const TOKENS = 'solum.auth';
 const RETURN_TO = 'solum.returnTo';
+const BACK_TO = 'solum.backTo';
 
 export class ApiError extends Error {
   constructor(status, code, message) {
@@ -118,15 +119,40 @@ export function reloadOnMemberChange(shown) {
   });
 }
 
-/** 로그인 뒤 돌아올 곳입니다. 다른 사이트로 보내지 않도록 이 서비스의 경로만 허용합니다. */
-export function returnTo() {
-  const path = sessionStorage.getItem(RETURN_TO) ?? '';
-  return /^\/(tracks\/\d+(\?(chill=[0-9a-f-]{36}|t=\d{1,8}))?|albums\/\d+|me\/chills)?$/.test(path) ? path : '/';
+/** 다른 사이트로 보내지 않도록 이 서비스의 화면 경로만 허용합니다. */
+const safePath = path => (/^\/((\?|search\/(tracks|artists|albums)\?)[\w%.~=&+-]*|tracks\/\d+(\?(chill=[0-9a-f-]{36}|t=\d{1,8}))?|albums\/\d+|me\/chills)?$/
+  .test(path ?? '') ? path : '/');
+
+/** 로그인 뒤 돌아올 곳입니다. */
+export const returnTo = () => safePath(sessionStorage.getItem(RETURN_TO));
+
+/** 로그인 화면의 돌아가기가 향할 곳입니다. 로그인해야 볼 수 있는 화면에서 왔으면 그 화면에 들어오기 전 화면입니다. */
+export function backFromLogin() {
+  const back = sessionStorage.getItem(BACK_TO);
+  return back === null ? returnTo() : safePath(back);
 }
 
-export function goLogin() {
-  sessionStorage.setItem(RETURN_TO, location.pathname + location.search);
-  location.assign('/login');
+/**
+ * required는 로그인해야 볼 수 있는 화면이 스스로 로그인으로 보낼 때입니다. 그 화면으로 돌아가면 다시 로그인으로 보내므로
+ * 방문 기록에서 그 화면을 로그인 화면으로 바꾸고, 돌아가기는 그 화면에 들어오기 전 화면으로 보냅니다.
+ */
+export function goLogin({ required = false } = {}) {
+  const here = location.pathname + location.search;
+  sessionStorage.setItem(RETURN_TO, here);
+  if (!required) {
+    sessionStorage.removeItem(BACK_TO);
+    location.assign('/login');
+    return;
+  }
+  let from = null;
+  try {
+    const url = new URL(document.referrer);
+    if (url.origin === location.origin) from = url.pathname + url.search;
+  } catch {
+    from = null;
+  }
+  sessionStorage.setItem(BACK_TO, from && from !== here ? from : '/');
+  location.replace('/login');
 }
 
 export function el(tag, props = {}, ...children) {
