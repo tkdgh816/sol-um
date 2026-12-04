@@ -74,8 +74,11 @@ PowerShell에서는 `$env:SPRING_PROFILES_ACTIVE = 'google,naver,kakao'`처럼 �
 
 저장소 루트의 `Dockerfile`로 이미지를 만들어 실행합니다. Docker 이미지를 빌드할 수 있고 관리형 MySQL 8을 함께 쓸 수 있는 PaaS면 어디든 같은 절차입니다.
 
-1. **MySQL 8을 만듭니다.** 서비스가 알려 주는 외부 접속 주소로 내 컴퓨터에서 접속해 [데이터베이스](#데이터베이스)의 `schema.sql`과 `load-catalog.sql`을 실행합니다. 개발용 시드는 넣지 않습니다.
-   - 수록곡 적재에는 서버의 `local_infile`이 켜져 있어야 합니다. 관리 화면이나 `SET GLOBAL local_infile = 1;`로 켜고, 막혀 있으면 적재가 끝난 DB를 덤프해 옮깁니다.
+1. **MySQL 8을 만듭니다.** 내 컴퓨터에서 DB에 접속해 [데이터베이스](#데이터베이스)의 `schema.sql`과 `load-catalog.sql`을 실행합니다. 개발용 시드는 넣지 않습니다.
+   - DB의 공개 접속은 열지 않고, PaaS CLI의 터널로 잠깐 접속합니다. Railway라면 프로젝트 폴더에서 `railway connect MySQL --tunnel-only`를 실행하면(SSH 키가 있어야 합니다) 내 컴퓨터의 포트로 DB가 열립니다. 터널을 띄운 채 다른 창에서 `mysql`로 그 포트에 접속합니다.
+   - Railway MySQL의 데이터베이스 이름은 `railway`, 사용자는 `root`입니다. 위 명령의 `solum` 자리에 `railway`를 씁니다.
+   - 수록곡 적재에는 서버의 `local_infile`이 켜져 있어야 합니다. `SET GLOBAL local_infile = 1;`로 켜고, 막혀 있으면 적재가 끝난 DB를 덤프해 옮깁니다.
+   - `db/catalog/album_tracks.csv`는 줄 끝이 LF여야 합니다. `.gitattributes`가 LF로 받게 하므로, 저장소를 받은 그대로 씁니다.
 2. **앱 서비스를 만들고** 이 저장소를 연결합니다. `Dockerfile`을 찾아 빌드합니다.
 3. **환경 변수를 정합니다.**
    - `SOLUM_DB_URL`: `jdbc:mysql://<내부 호스트>:<포트>/<DB 이름>`. 같은 PaaS 안이면 내부 주소를 씁니다.
