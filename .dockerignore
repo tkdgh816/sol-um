@@ -1,0 +1,10 @@
+.git
+.gradle
+.idea
+.vscode
+.backup
+build
+db
+docs
+*.md
+desktop.ini

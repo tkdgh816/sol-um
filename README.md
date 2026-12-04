@@ -1,0 +1,88 @@
+# 솔음 (sol-um)
+
+노래를 듣다가 마음이 움직인 순간에 ‘소름’을 남기고, 같은 대목에 남겨진 다른 사람들의 감상을 읽는 서비스입니다.
+
+| 문서 | 내용 |
+|---|---|
+| [기획서](docs/기획서.md) | 서비스 흐름과 화면 문구 |
+| [도메인](docs/도메인.md) | 기록·집계·정렬 규칙 |
+| [용어집](docs/용어집.md) | 용어의 뜻 |
+| [구현](docs/구현.md) | 규칙이 코드에서 구현된 방식 |
+| [디자인](docs/디자인.md) | 색, 서체, 모서리 기준 |
+
+## 준비물
+
+- JDK 25 (Gradle 툴체인이 25를 찾습니다)
+- MySQL 8
+- 로그인에 쓸 OAuth 앱: 구글, 네이버, 카카오 중 하나 이상
+
+## 데이터베이스
+
+서버는 테이블을 만들지 않으므로 처음 한 번 직접 준비합니다. 명령은 모두 프로젝트 폴더에서 실행합니다.
+
+```sql
+CREATE DATABASE solum CHARACTER SET utf8mb4;
+CREATE USER 'solum'@'localhost' IDENTIFIED BY '<비밀번호>';
+GRANT ALL ON solum.* TO 'solum'@'localhost';
+SET GLOBAL local_infile = 1;  -- 수록곡 CSV 적재에 필요합니다
+```
+
+```shell
+mysql -u solum -p solum < db/schema.sql
+mysql --local-infile=1 -u solum -p solum < db/load-catalog.sql
+```
+
+적재가 끝나면 albums 21273건, album_tracks 94687건이 나와야 합니다.
+
+### 개발용 시드 (선택)
+
+소름 지도와 추천을 바로 보고 싶으면 시드를 넣습니다. 태연의 〈Bansanka〉 감상실과 추천 후보 곡에 가상 회원의 소름·포인트·감상이 들어갑니다.
+
+```shell
+mysql -u solum -p solum < db/seed-chills.sql
+mysql -u solum -p solum < db/seed-recommendations.sql
+```
+
+지울 때는 `db/unseed-chills.sql`을 실행합니다. 시드 대상 수록곡의 시드만 지우고, 다른 기록이 있는 시드 회원은 남깁니다.
+
+## 환경 변수
+
+| 이름 | 필수 | 뜻 |
+|---|---|---|
+| `SOLUM_JWT_SECRET` | 예 | 토큰 서명 키. 32바이트 이상의 임의 값 |
+| `SOLUM_DB_URL` | | 기본값 `jdbc:mysql://localhost:3306/solum` |
+| `SOLUM_DB_USERNAME` | | 기본값 `solum` |
+| `SOLUM_DB_PASSWORD` | | 기본값 빈 값 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `google` 프로필을 켤 때 | 구글 OAuth 앱 |
+| `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | `naver` 프로필을 켤 때 | 네이버 OAuth 앱 |
+| `KAKAO_CLIENT_ID`, `KAKAO_CLIENT_SECRET` | `kakao` 프로필을 켤 때 | 카카오 OAuth 앱 |
+| `SOLUM_ADMIN_MEMBER_IDS` | | 운영자로 둘 회원 ID. 쉼표로 구분 |
+
+로그인 제공자는 Spring 프로필로 켭니다. 켠 제공자만 로그인 화면에 나옵니다. 각 OAuth 앱의 리디렉션 URI는 `<서비스 주소>/login/oauth2/code/<google|naver|kakao>`로 등록합니다.
+
+## 실행
+
+```shell
+SPRING_PROFILES_ACTIVE=google,naver,kakao ./gradlew bootRun
+```
+
+PowerShell에서는 `$env:SPRING_PROFILES_ACTIVE = 'google,naver,kakao'`처럼 환경 변수를 먼저 정한 뒤 `.\gradlew bootRun`을 실행합니다. 서버는 <http://localhost:8080>에서 열립니다.
+
+실행 파일로 만들려면 `./gradlew bootJar`를 실행합니다. `build/libs/`에 생긴 jar를 `java -jar`로 실행합니다.
+
+## 배포 (관리형 PaaS)
+
+저장소 루트의 `Dockerfile`로 이미지를 만들어 실행합니다. Docker 이미지를 빌드할 수 있고 관리형 MySQL 8을 함께 쓸 수 있는 PaaS면 어디든 같은 절차입니다.
+
+1. **MySQL 8을 만듭니다.** 서비스가 알려 주는 외부 접속 주소로 내 컴퓨터에서 접속해 [데이터베이스](#데이터베이스)의 `schema.sql`과 `load-catalog.sql`을 실행합니다. 개발용 시드는 넣지 않습니다.
+   - 수록곡 적재에는 서버의 `local_infile`이 켜져 있어야 합니다. 관리 화면이나 `SET GLOBAL local_infile = 1;`로 켜고, 막혀 있으면 적재가 끝난 DB를 덤프해 옮깁니다.
+2. **앱 서비스를 만들고** 이 저장소를 연결합니다. `Dockerfile`을 찾아 빌드합니다.
+3. **환경 변수를 정합니다.**
+   - `SOLUM_DB_URL`: `jdbc:mysql://<내부 호스트>:<포트>/<DB 이름>`. 같은 PaaS 안이면 내부 주소를 씁니다.
+   - `SOLUM_DB_USERNAME`, `SOLUM_DB_PASSWORD`, `SOLUM_JWT_SECRET`
+   - `SPRING_PROFILES_ACTIVE`와 켠 제공자의 OAuth 키
+   - `PORT`는 대부분의 PaaS가 넣어 줍니다. 없으면 8080입니다.
+4. **도메인을 붙이고** 각 OAuth 앱에 `https://<도메인>/login/oauth2/code/<제공자>`를 리디렉션 URI로 등록합니다.
+5. 처음 로그인해 생긴 내 회원 ID를 `SOLUM_ADMIN_MEMBER_IDS`에 넣고 다시 배포하면 `/admin`을 쓸 수 있습니다.
+
+서버는 PaaS 프록시가 보낸 `X-Forwarded-*` 헤더로 원래 주소(https)를 알아냅니다(`server.forward-headers-strategy`). 프록시를 거치지 않고 앱 포트를 바로 외부에 열면 이 헤더를 꾸며 보낼 수 있으므로 열지 않습니다.

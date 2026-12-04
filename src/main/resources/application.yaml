@@ -15,6 +15,13 @@ spring:
     error:
       include-message: never
 
+server:
+  # PaaS가 정해 주는 포트를 씁니다.
+  port: ${PORT:8080}
+  # PaaS의 프록시가 HTTPS를 받아 넘겨 주므로, X-Forwarded-* 헤더로 원래 주소를 알아냅니다.
+  # 그래야 OAuth 리디렉션 URI의 {baseUrl}이 https://<서비스 주소>가 됩니다.
+  forward-headers-strategy: framework
+
 solum:
   auth:
     # 32바이트 이상의 임의 값을 환경 변수로 주어야 합니다. 저장소에 적지 않습니다.
