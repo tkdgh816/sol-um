@@ -375,7 +375,8 @@ function chillCard(chill) {
     el('div', { class: 'line' },
       listen,
       chill.before && el('span', { class: 'badge' }, '로그인 전'),
-      el('span', { class: 'grow chips' }, chill.points?.map(chip)),
+      // 펼치면 아래 포인트 고르기에 같은 포인트가 표시되므로 줄에서는 뺍니다.
+      el('span', { class: 'grow chips' }, !isOpen && chill.points?.map(chip)),
       el('button', { type: 'button', class: 'small', 'aria-expanded': String(isOpen), onclick: () => select(chill) },
         isOpen ? '닫기' : chill.before || !chill.points.length ? '포인트 고르기' : '포인트와 감상'),
       el('button', { type: 'button', class: 'plain small', onclick: () => share(chill) }, '소름 공유'),
@@ -518,7 +519,7 @@ function writeForm(chill) {
   },
   el('strong', {}, '감상 쓰기 ', el('span', { class: 'badge' }, '선택')),
   el('p', { class: 'soft small' }, '포인트는 이미 저장됐어요. 이 순간에 무엇을 듣고 어떻게 느꼈는지 한 편으로 적어 주세요'),
-  box.area, el('div', { class: 'line' }, box.submit, box.counter));
+  box.area, el('div', { class: 'line actions' }, box.counter, box.submit));
 }
 
 function ownImpression(chill, impression) {
@@ -554,7 +555,7 @@ function ownImpression(chill, impression) {
         toast(message);
       }
     },
-  }, chips, box.area, el('div', { class: 'line' }, box.submit, el('button', { type: 'button', class: 'plain', onclick: stop }, '취소'), box.counter));
+  }, chips, box.area, el('div', { class: 'line actions' }, box.counter, el('button', { type: 'button', class: 'plain', onclick: stop }, '취소'), box.submit));
 }
 
 // ---------- 공감

@@ -92,6 +92,8 @@ fieldset { border: 0; padding: 0; margin: 8px 0; display: flex; gap: 4px 14px; f
 
 /* 배치 도우미 */
 .line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+/* 글 입력란 아래의 버튼 줄입니다. 남기는 버튼을 오른쪽 끝에 둡니다 */
+.line.actions { justify-content: flex-end; margin-top: 12px; }
 .grow { flex: 1; min-width: 0; text-align: left; }
 .empty { color: var(--soft); padding: 24px 0; text-align: center; }
 .notice { background: var(--accent-soft); padding: 14px 18px; border-radius: var(--radius-card); }
