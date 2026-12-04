@@ -1,5 +1,7 @@
 # 솔음 (sol-um)
 
+[![test](https://github.com/tkdgh816/sol-um/actions/workflows/test.yml/badge.svg)](https://github.com/tkdgh816/sol-um/actions/workflows/test.yml)
+
 노래를 듣다가 마음이 움직인 순간에 ‘소름’을 남기고, 같은 대목에 남겨진 다른 사람들의 감상을 읽는 서비스입니다.
 
 | 문서 | 내용 |
@@ -69,6 +71,16 @@ SPRING_PROFILES_ACTIVE=google,naver,kakao ./gradlew bootRun
 PowerShell에서는 `$env:SPRING_PROFILES_ACTIVE = 'google,naver,kakao'`처럼 환경 변수를 먼저 정한 뒤 `.\gradlew bootRun`을 실행합니다. 서버는 <http://localhost:8080>에서 열립니다.
 
 실행 파일로 만들려면 `./gradlew bootJar`를 실행합니다. `build/libs/`에 생긴 jar를 `java -jar`로 실행합니다.
+
+## 테스트
+
+```shell
+./gradlew test
+```
+
+통합 테스트가 Testcontainers로 MySQL 8.4 컨테이너를 띄우므로 Docker가 실행 중이어야 합니다. 로컬 MySQL과 환경 변수는 필요 없습니다. 결과는 `build/reports/tests/test/index.html`에서 봅니다. 무엇을 어떻게 확인하는지는 [구현 문서의 테스트 절](docs/구현.md#테스트)에 있습니다.
+
+`main`에 올리거나 PR을 열면 GitHub Actions가 같은 테스트를 실행합니다([.github/workflows/test.yml](.github/workflows/test.yml)).
 
 ## 배포 (관리형 PaaS)
 
