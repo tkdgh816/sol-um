@@ -1,5 +1,5 @@
 import { api, currentMember, el, goLogin, logout, showAccount, toast, tokens } from './api.js';
-import { DELETE_CHILL_CONFIRM, ELEMENTS, REASONS, SENTIMENTS, elementDot, label, pointChip, time, toSecond, tone } from './labels.js';
+import { DELETE_CHILL_CONFIRM, ELEMENTS, REASONS, SENTIMENTS, elementDot, pointChip, time, toSecond, tone } from './labels.js';
 import * as pending from './pending.js';
 import { coverTone } from './cover.js';
 import { RoomPlayer } from './player.js';
@@ -25,7 +25,6 @@ let duration = 1;
 let playerDuration = 0;
 let playhead = null;
 /** 필터에서 요소를 고를 때 함께 쓰는 감정입니다. */
-let filterSentiment = 'POSITIVE';
 /**
  * 감상을 보고 있는 곳. 봉우리나 구간 카드로 고르면 kind는 'segment', at은 구간의 대표 시점입니다.
  * 재생 막대나 지도의 빈 곳으로 고르면 kind는 'position', at은 그 위치이고 앞뒤 NEAR_MS의 감상을 봅니다.
@@ -36,6 +35,8 @@ let seeking = false;
 
 const ICON_PLAY = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>';
+/** 공감 버튼의 하트입니다. 공감하지 않았으면 선만, 공감했으면 속을 채웁니다(app.css의 .agree). */
+const ICON_HEART = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.5S2 9.8 2 5.8A3 3 0 0 1 8 4a3 3 0 0 1 6 1.8c0 4-6 7.7-6 7.7z"/></svg>';
 /** 지도 곡선의 바닥과 가장 높은 봉우리의 높이입니다. 그림 높이를 100으로 본 값입니다. */
 const CURVE_BASE = 94;
 const CURVE_TOP = 16;
@@ -116,12 +117,19 @@ $('seek').addEventListener('change', () => {
   if (playerDuration) listenFrom(Math.floor($('seek').value / 1000 * playerDuration));
 });
 
-// 글을 쓰거나 버튼을 누르는 중이 아니면 스페이스로 소름을 남깁니다.
+// 소름은 S로 남기고, 스페이스는 다른 플레이어처럼 재생과 정지를 맡깁니다.
+// S는 한글 입력 상태에서도 같은 자리의 키로 알아보도록 e.code로 봅니다. 글을 쓰는 중에는 둘 다 쓰지 않습니다.
+// 버튼이나 링크에 포커스가 있으면 스페이스는 그 버튼을 누르는 브라우저 동작으로 둡니다.
 addEventListener('keydown', e => {
-  if (e.code !== 'Space' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.target.closest?.('input, textarea, select, button, a, dialog, [contenteditable]')) return;
-  e.preventDefault();
-  $('chill').click();
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest?.('input, textarea, select, dialog, [contenteditable]')) return;
+  if (e.code === 'KeyS') {
+    e.preventDefault();
+    $('chill').click();
+  } else if (e.code === 'Space' && !e.target.closest?.('button, a')) {
+    e.preventDefault();
+    $('play').click();
+  }
 });
 
 // ---------- 회원
@@ -588,18 +596,21 @@ function filterChip(point) {
 
 function impressionList(items) {
   if (!items.length) return el('p', { class: 'empty' }, '아직 남겨진 감상이 없어요');
+  // 윗줄은 어떤 포인트로, 누가, 언제 남긴 감상인지 알려 주고, 아랫줄에는 할 수 있는 동작만 둡니다.
   return items.map(i => el('div', { class: 'impression' },
-    el('div', { class: 'chips' }, i.points.map(filterChip)),
+    el('div', { class: 'line imphead' },
+      el('span', { class: 'chips grow' }, i.points.map(filterChip)),
+      el('small', {}, i.nickname),
+      el('small', { 'aria-hidden': 'true' }, '·'),
+      el('button', {
+        type: 'button', class: 'timelink', onclick: () => moveTo(i.positionMs), 'aria-label': `${time(i.positionMs)}부터 듣기`,
+      }, time(i.positionMs))),
     el('p', { class: 'body' }, i.body),
-    el('div', { class: 'line' },
+    el('div', { class: 'line impacts' },
       el('button', {
         type: 'button', class: 'agree', 'aria-pressed': String(i.agreed), 'aria-label': `나도, 공감 ${i.agreements}`,
         onclick: () => toggleAgreement(i),
-      }, `나도 ${i.agreements}`),
-      el('button', {
-        type: 'button', class: 'time small', onclick: () => moveTo(i.positionMs), 'aria-label': `${time(i.positionMs)}부터 듣기`,
-      }, time(i.positionMs)),
-      el('small', { class: 'grow' }, i.nickname),
+      }, el('span', { class: 'heart', innerHTML: ICON_HEART }), `나도 ${i.agreements}`),
       !i.mine && el('button', { type: 'button', class: 'plain small', onclick: () => toggleReport(i.id) }, '신고')),
     reporting === i.id && reportForm(i.id)));
 }
@@ -759,33 +770,27 @@ const filterQuery = () => {
 };
 
 /**
- * ‘전체’는 좋음과 아쉬움을 모두 봅니다. 그 옆에서 좋음이나 아쉬움을 먼저 정하고 요소를 고르면 그 포인트만 봅니다.
+ * ‘전체’는 좋음과 아쉬움을 모두 봅니다. 요소를 고르면 그 요소의 좋음 포인트를 보고, 그 옆의 전환으로 아쉬움으로 바꿉니다.
+ * ‘전체’에서는 좋음·아쉬움을 가르지 않으므로 전환을 쓸 수 없게 두고, 어느 쪽도 눌린 모양으로 두지 않습니다.
  * 지금 무엇을 보고 있는지는 아래 한 줄로 적어 둡니다.
  */
 function renderFilter() {
   const [sentiment, element] = filter.split(':');
-  if (element) filterSentiment = sentiment;
+  const chosen = element ? sentiment : 'POSITIVE';
   $('filter').replaceChildren(
     el('button', { type: 'button', class: 'chip', 'aria-pressed': String(!element), onclick: () => setFilter('') }, '전체'),
     el('span', { class: 'filtersep', 'aria-hidden': 'true' }),
-    el('span', { class: 'switch' }, Object.entries(SENTIMENTS).map(([s, name]) => el('button', {
-      type: 'button', 'data-tone': tone(s), 'aria-pressed': String(filterSentiment === s), onclick: () => setSentiment(s),
-    }, name))),
     ...Object.entries(ELEMENTS).map(([e, text]) => el('button', {
-      type: 'button', class: 'chip', 'data-tone': tone(filterSentiment), 'aria-pressed': String(filter === `${filterSentiment}:${e}`),
-      'aria-label': `${SENTIMENTS[filterSentiment]} → ${text}`, onclick: () => setFilter(`${filterSentiment}:${e}`),
+      type: 'button', class: 'chip', 'data-tone': tone(chosen), 'aria-pressed': String(element === e),
+      'aria-label': `${SENTIMENTS[chosen]} → ${text}`, onclick: () => setFilter(`${chosen}:${e}`),
     }, elementDot(e), text)),
+    el('span', { class: 'switch' }, Object.entries(SENTIMENTS).map(([s, name]) => el('button', {
+      type: 'button', 'data-tone': tone(s), 'aria-pressed': String(!!element && sentiment === s), disabled: !element,
+      onclick: () => setFilter(`${s}:${element}`),
+    }, name))),
     el('p', { class: 'filternote soft small' }, element
       ? `${SENTIMENTS[sentiment]} → ${ELEMENTS[element]} 포인트만 보고 있어요`
-      : `좋음과 아쉬움, 모든 요소의 포인트를 보고 있어요. 요소를 고르면 ${SENTIMENTS[filterSentiment]} 포인트만 볼 수 있어요`));
-}
-
-function setSentiment(sentiment) {
-  if (filterSentiment === sentiment) return;
-  filterSentiment = sentiment;
-  const element = filter.split(':')[1];
-  if (element) setFilter(`${sentiment}:${element}`);
-  else renderFilter();
+      : '좋음과 아쉬움, 모든 요소의 포인트를 보고 있어요. 요소를 고르면 그 요소의 좋음 포인트를 보고, 아쉬움으로 바꿀 수 있어요'));
 }
 
 function setFilter(value) {
@@ -994,8 +999,8 @@ $('timeline').addEventListener('click', e => {
 });
 
 /**
- * 소름이 모인 구간을 재생순 카드로 보여 줍니다. 색 띠 윗줄은 좋음과 아쉬움의 비율을 한 칸씩으로,
- * 아랫줄은 그 아래에 좋음의 요소, 아쉬움의 요소 순으로 포인트를 요소의 색으로 나눈 것입니다.
+ * 소름이 모인 구간을 재생순 카드로 보여 줍니다. 카드는 구간끼리 견주는 자리이므로
+ * 가장 많은 포인트 하나만 꼬리표로 붙입니다. 꼬리표의 바탕색이 좋음과 아쉬움을 알려 줍니다.
  */
 function renderSegments() {
   $('segments-section').hidden = !map.segments.length;
@@ -1008,13 +1013,6 @@ function renderSegments() {
     },
     el('span', { class: 'segtime' }, time(s.startMs)),
     el('span', { class: 'soft small' }, `포인트를 남긴 사람 ${s.participants}명`),
-    el('span', { class: 'mixes' },
-      el('span', { class: 'mix' }, Object.keys(SENTIMENTS).map(sentiment => {
-        const share = s.points.filter(p => p.sentiment === sentiment).reduce((sum, p) => sum + p.participants, 0);
-        return share > 0 && el('i', { class: tone(sentiment), style: `flex:${share}`, title: SENTIMENTS[sentiment] });
-      })),
-      el('span', { class: 'mix' }, Object.keys(SENTIMENTS).flatMap(sentiment => s.points.filter(p => p.sentiment === sentiment))
-        .map(p => el('i', { class: `el-${p.element}`, style: `flex:${p.participants}`, title: `${label(p)} ${p.participants}명` })))),
     top && el('span', {}, pointChip(top, `${top.participants}명`)),
     s.preview[0] && el('span', { class: 'quote' }, `“${s.preview[0].body}”`));
   }));
@@ -1060,8 +1058,6 @@ function renderMap() {
       el('div', { class: 'focushead' },
         el('button', { type: 'button', class: 'bigtime', onclick: () => moveTo(s.startMs), 'aria-label': `${time(s.startMs)}부터 듣기` }, time(s.startMs)),
         el('small', {}, `포인트를 남긴 사람 ${s.participants}명 · 감상 ${s.impressionCount}편`)),
-      el('div', { class: 'chips' }, s.points.map(p => pointChip(p, p.participants))),
-      el('p', { class: 'soft small' }, '공감순 감상'),
       impressionList(s.preview.slice(0, SHOWN)),
       el('div', { class: 'focusacts' },
         s.impressionCount > Math.min(s.preview.length, SHOWN) && el('button', {

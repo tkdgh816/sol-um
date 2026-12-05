@@ -269,14 +269,24 @@ button.chip[aria-pressed=true] .eldot { box-shadow: 0 0 0 1.5px currentColor; }
 .focushead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
 .body { white-space: pre-wrap; margin: 4px 0; }
 .impression { padding: 12px 0 8px; border-top: 1px solid var(--line); }
+/* 감상의 윗줄: 포인트는 왼쪽, 닉네임과 시각은 오른쪽에 흐린 글자로 둡니다. 시각은 누르면 그 위치부터 듣습니다 */
+.imphead { gap: 6px; }
+.imphead small { white-space: nowrap; }
+.timelink { min-height: 0; padding: 0; border: 0; background: none; color: var(--soft); font: 400 .85rem var(--mono); font-variant-numeric: tabular-nums; }
+.timelink:hover:not(:disabled) { color: var(--ink); text-decoration: underline; }
+/* 감상의 아랫줄: 공감은 왼쪽, 신고는 오른쪽 끝에 둡니다 */
+.impacts { justify-content: space-between; margin-top: 6px; }
 /* 감상 목록 아래의 버튼들입니다. 감상과 헷갈리지 않게 선으로 가르고 카드 너비를 채웁니다. */
 .focusacts { display: grid; gap: 10px; margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
 .focusacts button { width: 100%; min-height: 46px; }
 .morebtn { background: var(--inset); color: var(--ink); }
 .morebtn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .recbtn { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; text-align: left; font-weight: 700; box-shadow: 0 8px 20px -10px var(--accent), inset 0 1px 0 rgb(255 255 255 / .18); }
-.agree { min-height: 30px; padding: 2px 12px; border-radius: var(--pill); font-size: .88rem; }
+.agree { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 2px 12px; border-radius: var(--pill); font-size: .88rem; }
 .agree[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); }
+.heart { display: inline-flex; }
+.heart svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.agree[aria-pressed=true] .heart svg { fill: var(--accent); stroke: var(--accent); }
 .report { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
 
 /* 감상실: 추천곡. 화면 가운데에 띄우고 뒤는 흐리게 둡니다 */
@@ -317,9 +327,4 @@ button.chip[aria-pressed=true] .eldot { box-shadow: 0 0 0 1.5px currentColor; }
 @media (prefers-reduced-motion: reduce) { .segcard.now { outline: 2px dashed var(--hot); outline-offset: 2px; } }
 .segtime { font: 700 1.25rem var(--mono); }
 .segcard.on .segtime { color: var(--accent); }
-.mixes { display: grid; gap: 2px; margin: 4px 0; }
-.mix { display: flex; gap: 2px; height: 4px; }
-.mix i { border-radius: 2px; background: var(--el); }
-.mix i.good { background: var(--good); }
-.mix i.bad { background: var(--bad); }
 .quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; color: var(--soft); font-size: .9rem; }
