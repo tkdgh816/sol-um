@@ -31,6 +31,7 @@ import io.github.tkdgh816.solum.domain.common.NotFoundException;
 import io.github.tkdgh816.solum.dto.response.MapImpressionResponse;
 import io.github.tkdgh816.solum.dto.response.MapResponse;
 import io.github.tkdgh816.solum.dto.response.MapResponse.Ranked;
+import io.github.tkdgh816.solum.dto.response.MomentResponse;
 import io.github.tkdgh816.solum.dto.response.RecommendationResponse;
 import io.github.tkdgh816.solum.dto.response.SharedChillResponse;
 import io.github.tkdgh816.solum.dto.response.TrackResponse;
@@ -73,6 +74,24 @@ public class ChillMapService {
 				: responses(trackId, impressions.findRecordsByIds(previewIds), agreements, viewerId).stream()
 						.collect(Collectors.toMap(MapImpressionResponse::id, Function.identity()));
 		return MapResponse.from(grouped, pointsByChill, ranked, previews);
+	}
+
+	/**
+	 * 첫 화면의 ‘지금 소름이 모인 순간’입니다. 수록곡마다 참여자가 가장 많은 구간 하나를 고릅니다. 같으면 이른 구간이며, 감상실이 처음
+	 * 보여 주는 구간과 같은 규칙입니다. 구간이 없는 수록곡은 뺍니다. 수록곡마다 지도를 한 번씩 만들므로 몇 곡만 넘겨야 합니다.
+	 */
+	@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+	public List<MomentResponse> moments(List<TrackResponse> tracks) {
+		MapFilter all = new MapFilter(null, null);
+		List<MomentResponse> moments = new ArrayList<>();
+		for (TrackResponse track : tracks) {
+			map(track.id(), all, null).segments().stream()
+					.min(Comparator.comparingInt(MapResponse.Segment::participants).reversed()
+							.thenComparingInt(MapResponse.Segment::startMs))
+					.ifPresent(s -> moments.add(new MomentResponse(track, s.startMs(), s.participants(),
+							s.preview().isEmpty() ? null : s.preview().getFirst())));
+		}
+		return moments;
 	}
 
 	/**

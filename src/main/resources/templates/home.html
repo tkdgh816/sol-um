@@ -5,7 +5,12 @@
 <header th:replace="~{layout :: top}"></header>
 <main>
   <div class="pagehead">
-    <div>
+    <div th:if="${q.isEmpty()}">
+      <p class="kicker"><i></i>솔음</p>
+      <h1 class="display">소름 돋은 그 순간<b>.</b></h1>
+      <p class="lead">나는 이 소절에서 소름이 돋았는데, 다른 사람은 어땠을까?</p>
+    </div>
+    <div th:unless="${q.isEmpty()}">
       <p class="kicker"><i></i>솔음</p>
       <h1 class="display">곡 찾기<b>.</b></h1>
     </div>
@@ -15,7 +20,29 @@
            th:autofocus="${q.isEmpty()}">
     <button>검색</button>
   </form>
-  <section th:if="${q.isEmpty() and !recent.isEmpty()}">
+  <ol class="howto" th:if="${q.isEmpty()}" aria-label="쓰는 방법">
+    <li><b aria-hidden="true">1</b>곡을 찾아 들어요</li>
+    <li><b aria-hidden="true">2</b>소름이 돋은 순간 <kbd>S</kbd></li>
+    <li><b aria-hidden="true">3</b>같은 순간, 다른 사람의 감상을 들어요</li>
+  </ol>
+  <!-- 곡이 아니라 순간을 보여 줍니다. 누르면 감상실에서 그 구간부터 듣고, 감상실도 같은 구간의 감상을 먼저 보여 줍니다. -->
+  <section th:if="${q.isEmpty() and !moments.isEmpty()}">
+    <h2>지금 소름이 모인 순간</h2>
+    <ul class="moments">
+      <li th:each="m : ${moments}">
+        <a class="moment" th:href="@{/tracks/{id}(id=${m.track.id},t=${m.startMs})}">
+          <img class="cover" alt="" loading="lazy" th:src="|https://i.ytimg.com/vi/${m.track.youtubeVideoId}/mqdefault.jpg|">
+          <span class="momenttext">
+            <span class="momenthead"><span class="segtime" th:text="${m.time()}"></span><small th:text="|포인트를 남긴 사람 ${m.participants}명|"></small></span>
+            <strong th:text="${m.track.title}"></strong>
+            <span class="soft" th:text="${m.track.artistCredit}"></span>
+          </span>
+          <span class="quote" th:if="${m.impression != null}" th:text="|“${m.impression.body}”|"></span>
+        </a>
+      </li>
+    </ul>
+  </section>
+  <section th:if="${q.isEmpty() and moments.isEmpty() and !recent.isEmpty()}">
     <h2>최근 감상이 남겨진 곡</h2>
     <ul th:replace="~{layout :: tracks(${recent}, 'album')}"></ul>
   </section>

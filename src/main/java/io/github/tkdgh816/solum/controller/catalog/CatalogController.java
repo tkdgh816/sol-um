@@ -1,6 +1,7 @@
 package io.github.tkdgh816.solum.controller.catalog;
 
 import java.util.Arrays;
+import java.util.List;
 
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -13,8 +14,10 @@ import io.github.tkdgh816.solum.domain.catalog.SearchSort;
 import io.github.tkdgh816.solum.domain.common.NotFoundException;
 import io.github.tkdgh816.solum.dto.response.AlbumDetailResponse;
 import io.github.tkdgh816.solum.dto.response.PageResponse;
+import io.github.tkdgh816.solum.dto.response.TrackResponse;
 import io.github.tkdgh816.solum.service.catalog.CatalogService;
 import io.github.tkdgh816.solum.service.chill.ChillService;
+import io.github.tkdgh816.solum.service.chillmap.ChillMapService;
 
 @Controller
 public class CatalogController {
@@ -31,18 +34,23 @@ public class CatalogController {
 
 	private final CatalogService catalog;
 	private final ChillService chills;
+	private final ChillMapService maps;
 
-	public CatalogController(CatalogService catalog, ChillService chills) {
+	public CatalogController(CatalogService catalog, ChillService chills, ChillMapService maps) {
 		this.catalog = catalog;
 		this.chills = chills;
+		this.maps = maps;
 	}
 
+	/** 검색어가 없으면 감상이 최근 남겨진 수록곡에서 소름이 모인 순간을 보여 줍니다. 순간이 하나도 없으면 수록곡 목록을 보여 줍니다. */
 	@GetMapping("/")
 	public String home(@RequestParam(defaultValue = "") String q, Model model) {
 		String query = query(q);
 		model.addAttribute("q", query);
 		if (query.isEmpty()) {
-			model.addAttribute("recent", chills.recentTracks());
+			List<TrackResponse> recent = chills.recentTracks();
+			model.addAttribute("recent", recent);
+			model.addAttribute("moments", maps.moments(recent));
 		} else {
 			model.addAttribute("sections", Arrays.stream(SearchKind.values())
 					.map(kind -> new Section(kind, search(kind, query, null, SearchSort.CHILLS, 0, PREVIEW_SIZE)))
