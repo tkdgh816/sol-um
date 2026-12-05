@@ -107,7 +107,11 @@ class ChillMapBench {
 				var grouped = SegmentGrouper.group(marks);
 				return new Measured(marks.size() + "소름", null);
 			}));
-			rows.add(time(track, "└ 감상 조회", () -> {
+			rows.add(time(track, "└ 감상 시점 조회", () -> {
+				var found = impressions.findPointRecords(track);
+				return new Measured(found.size() + "행", null);
+			}));
+			rows.add(time(track, "└ 감상 전체 조회", () -> {
 				var found = impressions.findRecords(track, 0, Integer.MAX_VALUE);
 				return new Measured(found.size() + "행", null);
 			}));

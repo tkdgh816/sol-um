@@ -1,8 +1,12 @@
 package io.github.tkdgh816.solum.service.chillmap;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.data.domain.PageRequest;
@@ -14,6 +18,7 @@ import io.github.tkdgh816.solum.domain.chill.Chill;
 import io.github.tkdgh816.solum.domain.chill.Point;
 import io.github.tkdgh816.solum.domain.chill.Sentiment;
 import io.github.tkdgh816.solum.domain.chillmap.AgreementCount;
+import io.github.tkdgh816.solum.domain.chillmap.ImpressionPointRecord;
 import io.github.tkdgh816.solum.domain.chillmap.ImpressionRecord;
 import io.github.tkdgh816.solum.domain.chillmap.MapFilter;
 import io.github.tkdgh816.solum.domain.chillmap.PointRecord;
@@ -25,6 +30,7 @@ import io.github.tkdgh816.solum.domain.chillmap.TrackCount;
 import io.github.tkdgh816.solum.domain.common.NotFoundException;
 import io.github.tkdgh816.solum.dto.response.MapImpressionResponse;
 import io.github.tkdgh816.solum.dto.response.MapResponse;
+import io.github.tkdgh816.solum.dto.response.MapResponse.Ranked;
 import io.github.tkdgh816.solum.dto.response.RecommendationResponse;
 import io.github.tkdgh816.solum.dto.response.SharedChillResponse;
 import io.github.tkdgh816.solum.dto.response.TrackResponse;
@@ -57,9 +63,32 @@ public class ChillMapService {
 	public MapResponse map(long trackId, MapFilter filter, Long viewerId) {
 		Map<Long, List<PointRecord>> pointsByChill = pointsByChill(trackId);
 		Result grouped = SegmentGrouper.group(marks(pointsByChill, filter));
-		List<MapImpressionResponse> found = grouped.segments().isEmpty() ? List.of()
-				: impressions(trackId, filter, 0, Integer.MAX_VALUE, viewerId);
-		return MapResponse.from(grouped, pointsByChill, found);
+		if (grouped.segments().isEmpty()) {
+			return MapResponse.from(grouped, pointsByChill, List.of(), Map.of());
+		}
+		Map<Long, Long> agreements = agreements(trackId);
+		List<Ranked> ranked = ranked(impressions.findPointRecords(trackId), filter, agreements);
+		Set<Long> previewIds = MapResponse.previewIds(grouped, ranked);
+		Map<Long, MapImpressionResponse> previews = previewIds.isEmpty() ? Map.of()
+				: responses(trackId, impressions.findRecordsByIds(previewIds), agreements, viewerId).stream()
+						.collect(Collectors.toMap(MapImpressionResponse::id, Function.identity()));
+		return MapResponse.from(grouped, pointsByChill, ranked, previews);
+	}
+
+	/**
+	 * 필터에 맞는 감상을 {@link MapImpressionResponse#from}과 같은 순서(공감 수가 많은 순, 같으면 재생 시점·작성 순)로 줄 세웁니다.
+	 * 지도는 구간마다 몇 편만 미리 보여 주므로, 본문은 고른 감상만 따로 읽습니다.
+	 */
+	private static List<Ranked> ranked(List<ImpressionPointRecord> records, MapFilter filter,
+			Map<Long, Long> agreements) {
+		Set<Long> matching = records.stream().filter(r -> filter.matches(r.point())).map(ImpressionPointRecord::id)
+				.collect(Collectors.toSet());
+		Map<Long, Ranked> inOrder = new LinkedHashMap<>();
+		records.stream().filter(r -> matching.contains(r.id()))
+				.forEach(r -> inOrder.putIfAbsent(r.id(), new Ranked(r.id(), r.positionMs())));
+		List<Ranked> ranked = new ArrayList<>(inOrder.values());
+		ranked.sort(Comparator.comparingLong((Ranked r) -> agreements.getOrDefault(r.id(), 0L)).reversed());
+		return ranked;
 	}
 
 	/** 필터에 맞는 감상을 공감순으로 돌려줍니다. 여러 포인트에 연결된 감상도 한 편입니다. */
@@ -114,11 +143,16 @@ public class ChillMapService {
 	}
 
 	private List<MapImpressionResponse> responses(long trackId, List<ImpressionRecord> records, Long viewerId) {
-		if (records.isEmpty()) {
-			return List.of();
-		}
-		Map<Long, Long> agreements = impressions.countAgreements(trackId).stream()
+		return records.isEmpty() ? List.of() : responses(trackId, records, agreements(trackId), viewerId);
+	}
+
+	private Map<Long, Long> agreements(long trackId) {
+		return impressions.countAgreements(trackId).stream()
 				.collect(Collectors.toMap(AgreementCount::impressionId, AgreementCount::count));
+	}
+
+	private List<MapImpressionResponse> responses(long trackId, List<ImpressionRecord> records,
+			Map<Long, Long> agreements, Long viewerId) {
 		Set<Long> agreedIds = viewerId == null ? Set.of() : Set.copyOf(impressions.findAgreedIds(trackId, viewerId));
 		return MapImpressionResponse.from(records, agreements, agreedIds, viewerId);
 	}

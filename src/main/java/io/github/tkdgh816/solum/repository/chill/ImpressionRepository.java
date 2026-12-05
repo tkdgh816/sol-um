@@ -1,5 +1,6 @@
 package io.github.tkdgh816.solum.repository.chill;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -11,6 +12,7 @@ import org.springframework.data.jpa.repository.Query;
 import io.github.tkdgh816.solum.domain.chill.Impression;
 import io.github.tkdgh816.solum.domain.chill.RecentImpression;
 import io.github.tkdgh816.solum.domain.chillmap.AgreementCount;
+import io.github.tkdgh816.solum.domain.chillmap.ImpressionPointRecord;
 import io.github.tkdgh816.solum.domain.chillmap.ImpressionRecord;
 
 public interface ImpressionRepository extends JpaRepository<Impression, Long> {
@@ -27,6 +29,26 @@ public interface ImpressionRepository extends JpaRepository<Impression, Long> {
 			order by c.positionMs, i.createdAt, i.id, p.id
 			""")
 	List<ImpressionRecord> findRecords(long trackId, int fromMs, int toMs);
+
+	/** {@link #findRecords}와 같은 순서이며, 본문과 닉네임 없이 시점과 포인트만 읽습니다. */
+	@Query("""
+			select new io.github.tkdgh816.solum.domain.chillmap.ImpressionPointRecord(
+				i.id, c.positionMs, p.sentiment, p.musicElement)
+			from Impression i join i.chill c join c.points p
+			where c.albumTrackId = :trackId and i.hidden = false
+			order by c.positionMs, i.createdAt, i.id, p.id
+			""")
+	List<ImpressionPointRecord> findPointRecords(long trackId);
+
+	/** {@link #findRecords}와 같은 순서로, 주어진 감상만 읽습니다. */
+	@Query("""
+			select new io.github.tkdgh816.solum.domain.chillmap.ImpressionRecord(
+				i.id, c.memberId, c.positionMs, m.nickname, i.body, i.bodyVersion, p.sentiment, p.musicElement)
+			from Impression i join i.chill c join Member m on m.id = c.memberId join c.points p
+			where i.id in :ids and i.hidden = false
+			order by c.positionMs, i.createdAt, i.id, p.id
+			""")
+	List<ImpressionRecord> findRecordsByIds(Collection<Long> ids);
 
 	@Query("""
 			select new io.github.tkdgh816.solum.domain.chillmap.ImpressionRecord(
