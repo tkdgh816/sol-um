@@ -150,8 +150,9 @@ a.row:hover { background: var(--card); border-radius: var(--radius-card); border
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 16px 18px; margin: 10px 0; }
 .card .card { background: var(--bg); }
 .card.open { border-color: var(--accent); }
-.chip { display: inline-block; background: var(--accent-soft); border-radius: var(--pill); padding: 1px 10px; margin: 2px 4px 2px 0; font-size: .85rem; font-weight: 400; }
+.chip { display: inline-block; background: var(--accent-soft); border-radius: var(--pill); padding: 1px 10px; margin: 2px 4px 2px 0; font-size: .85rem; font-weight: 400; white-space: nowrap; }
 .chips { display: block; }
+.minechips { margin-top: 8px; }
 /* 포인트는 좋음과 아쉬움을 색으로 구분합니다 */
 .chip.good { background: var(--good-soft); color: var(--good-ink); }
 .chip.bad { background: var(--bad-soft); color: var(--bad-ink); }

@@ -562,12 +562,14 @@ function chillCard(chill) {
       listen,
       repeat,
       chill.before && el('span', { class: 'badge' }, '로그인 전'),
-      // 펼치면 아래 포인트 고르기에 같은 포인트가 표시되므로 줄에서는 뺍니다.
-      el('span', { class: 'grow chips' }, !isOpen && chill.points?.map(chip)),
+      el('span', { class: 'grow' }),
       el('button', { type: 'button', class: 'small', 'aria-expanded': String(isOpen), onclick: () => select(chill) },
         isOpen ? '닫기' : chill.before || !chill.points.length ? '포인트 고르기' : '포인트와 감상'),
       el('button', { type: 'button', class: 'plain small', onclick: () => share(chill) }, '소름 공유'),
       remove),
+    // 포인트는 버튼 줄과 나눠 아랫줄에 가로로 둡니다. 좁은 화면에서 버튼 사이에 끼면 칩이 세로로 찌그러집니다.
+    // 펼치면 아래 포인트 고르기에 같은 포인트가 표시되므로 뺍니다.
+    !isOpen && chill.points?.length > 0 && el('div', { class: 'chips minechips' }, chill.points.map(chip)),
     sharing === chill.key && !chill.before && shareBox(chill),
     isOpen && editor(chill));
 }
