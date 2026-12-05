@@ -38,5 +38,20 @@ dependencies {
 }
 
 tasks.named('test') {
-	useJUnitPlatform()
+	useJUnitPlatform {
+		excludeTags 'bench'
+	}
+}
+
+// 곡 찾기 응답 시간을 잽니다. 실행: ./gradlew bench -Pbench.label=<이름> → db/bench/results/<이름>.md
+tasks.register('bench', Test) {
+	description = 'Measures catalog search queries against the full catalog.'
+	group = 'verification'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	useJUnitPlatform {
+		includeTags 'bench'
+	}
+	systemProperty 'bench.label', project.findProperty('bench.label') ?: 'local'
+	outputs.upToDateWhen { false }
 }
