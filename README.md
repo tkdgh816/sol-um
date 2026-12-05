@@ -34,7 +34,19 @@ mysql -u solum -p solum < db/schema.sql
 mysql --local-infile=1 -u solum -p solum < db/load-catalog.sql
 ```
 
-적재가 끝나면 albums 21273건, album_tracks 94687건이 나와야 합니다.
+적재가 끝나면 albums 26159건, album_tracks 110665건이 나와야 합니다.
+
+### 이미 있는 DB 바꾸기
+
+`schema.sql`은 이미 있는 테이블을 건너뛰므로, 스키마가 바뀌면 `db/migrations`의 스크립트를 날짜순으로 실행합니다. 열과 색인을 더하는 스크립트는 **먼저 실행하고 그다음에 새 코드를 띄웁니다.**
+
+| 스크립트 | 내용 |
+|---|---|
+| `2026-12-05-search-fulltext.sql` | 곡 찾기용 `artist_key` 열과 FULLTEXT(ngram) 색인. 실행 전에 `SELECT @@ngram_token_size;`가 2인지 확인합니다. |
+
+```shell
+mysql -u solum -p solum < db/migrations/2026-12-05-search-fulltext.sql
+```
 
 ### 개발용 시드 (선택)
 
@@ -82,6 +94,12 @@ PowerShell에서는 `$env:SPRING_PROFILES_ACTIVE = 'google,naver,kakao'`처럼 �
 
 `main`에 올리거나 PR을 열면 GitHub Actions가 같은 테스트를 실행합니다([.github/workflows/test.yml](.github/workflows/test.yml)).
 
+곡 찾기 응답 시간은 따로 잽니다. 수록곡 전체를 적재한 컨테이너에서 재고 `db/bench/results/<이름>.md`에 씁니다.
+
+```shell
+./gradlew bench -Pbench.label=<이름>
+```
+
 ## 배포 (관리형 PaaS)
 
 저장소 루트의 `Dockerfile`로 이미지를 만들어 실행합니다. Docker 이미지를 빌드할 수 있고 관리형 MySQL 8을 함께 쓸 수 있는 PaaS면 어디든 같은 절차입니다.
@@ -91,6 +109,7 @@ PowerShell에서는 `$env:SPRING_PROFILES_ACTIVE = 'google,naver,kakao'`처럼 �
    - Railway MySQL의 데이터베이스 이름은 `railway`, 사용자는 `root`입니다. 위 명령의 `solum` 자리에 `railway`를 씁니다.
    - 수록곡 적재에는 서버의 `local_infile`이 켜져 있어야 합니다. `SET GLOBAL local_infile = 1;`로 켜고, 막혀 있으면 적재가 끝난 DB를 덤프해 옮깁니다.
    - `db/catalog/album_tracks.csv`는 줄 끝이 LF여야 합니다. `.gitattributes`가 LF로 받게 하므로, 저장소를 받은 그대로 씁니다.
+   - 이미 배포해 둔 DB라면 적재 대신 [이미 있는 DB 바꾸기](#이미-있는-db-바꾸기)의 스크립트를 같은 터널로 실행한 뒤 다시 배포합니다.
 2. **앱 서비스를 만들고** 이 저장소를 연결합니다. `Dockerfile`을 찾아 빌드합니다.
 3. **환경 변수를 정합니다.**
    - `SOLUM_DB_URL`: `jdbc:mysql://<내부 호스트>:<포트>/<DB 이름>`. 같은 PaaS 안이면 내부 주소를 씁니다.

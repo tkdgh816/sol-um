@@ -12,7 +12,7 @@
 -- 검색용 열(title_key, search_text)은 소문자로 바꾸고 공백을 모두 없앤 값입니다. 검색 코드(SearchText)가 검색어에 같은 규칙을
 -- 적용하므로, 한쪽을 바꾸면 다른 쪽도 바꾸고 다시 적재합니다.
 --
--- 끝나면 건수를 출력합니다. 현재 CSV로는 albums 21273, album_tracks 94687이어야 합니다.
+-- 끝나면 건수를 출력합니다. 현재 CSV로는 albums 26159, album_tracks 110665이어야 합니다.
 
 SET SESSION group_concat_max_len = 1000000;
 
