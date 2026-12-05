@@ -5,8 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title th:text="${title}">솔음</title>
-  <link rel="icon" href="data:,">
+  <meta name="theme-color" content="#fffaf3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#26211c" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" th:href="@{/manifest.webmanifest}">
+  <link rel="icon" th:href="@{/icons/icon.svg}" type="image/svg+xml">
+  <link rel="apple-touch-icon" th:href="@{/icons/apple-touch-icon.png}">
   <link rel="stylesheet" th:href="@{/css/app.css}">
+  <script type="module" th:src="@{/js/pwa.js}"></script>
 </head>
 <body>
 <header class="top" th:fragment="top">
