@@ -1,6 +1,11 @@
 -- MySQL 8용 테이블입니다. 서버는 테이블을 만들지 않으므로 서버를 쓰기 전에 직접 실행합니다.
 --   mysql -u <사용자> -p <데이터베이스> < db/schema.sql
--- 이미 있는 테이블은 건너뜁니다. 일시는 UTC로 저장합니다.
+-- 이미 있는 테이블은 건너뜁니다. 일시는 UTC로 저장합니다. 이미 있는 DB는 db/migrations의 스크립트로 바꿉니다.
+
+-- 곡 찾기의 FULLTEXT 색인(ngram)이 영어 불용어(a, i, the 등)가 든 2글자 조각을 빼지 않도록, 색인을 만드는 이 세션에서 불용어를 끕니다.
+-- 켜 두면 rain, love 같은 검색어의 결과가 조용히 빠집니다.
+SET SESSION innodb_ft_enable_stopword = OFF;
+
 CREATE TABLE IF NOT EXISTS members (
     id BIGINT NOT NULL AUTO_INCREMENT,
     provider VARCHAR(16) NOT NULL,
@@ -22,7 +27,8 @@ CREATE TABLE IF NOT EXISTS albums (
     release_date VARCHAR(10) NOT NULL,
     track_count INT NOT NULL,
     cover_video_id VARCHAR(64) NOT NULL,
-    PRIMARY KEY (id)
+    PRIMARY KEY (id),
+    FULLTEXT INDEX ft_albums_search (search_text) WITH PARSER ngram
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
 CREATE TABLE IF NOT EXISTS album_tracks (
@@ -31,11 +37,15 @@ CREATE TABLE IF NOT EXISTS album_tracks (
     title VARCHAR(255) NOT NULL,
     title_key VARCHAR(255) NOT NULL,
     artist_credit VARCHAR(255) NOT NULL,
+    -- 아티스트 검색에 쓰는 키입니다. search_text와 같은 규칙(소문자, 공백 제거)으로 저장해 둡니다.
+    artist_key VARCHAR(255) AS (REGEXP_REPLACE(LOWER(artist_credit), '[[:space:]]+', '')) STORED NOT NULL,
     search_text TEXT NOT NULL,
     release_date VARCHAR(10) NOT NULL,
     youtube_video_id VARCHAR(64) NOT NULL,
     PRIMARY KEY (id),
     INDEX ix_album_tracks_album (album_id),
+    FULLTEXT INDEX ft_album_tracks_search (search_text) WITH PARSER ngram,
+    FULLTEXT INDEX ft_album_tracks_artist (artist_key) WITH PARSER ngram,
     CONSTRAINT fk_album_tracks_album FOREIGN KEY (album_id) REFERENCES albums (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
