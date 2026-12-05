@@ -108,7 +108,7 @@ PowerShell에서는 `$env:SPRING_PROFILES_ACTIVE = 'google,naver,kakao'`처럼 �
 
 `main`에 올리거나 PR을 열면 GitHub Actions가 같은 테스트를 실행합니다([.github/workflows/test.yml](.github/workflows/test.yml)).
 
-곡 찾기 응답 시간은 따로 잽니다. 수록곡 전체를 적재한 컨테이너에서 재고 `db/bench/results/<이름>.md`에 씁니다.
+곡 찾기와 소름 지도의 응답 시간은 따로 잽니다. 결과는 `db/bench/results`에 씁니다(곡 찾기 `<이름>.md`, 소름 지도 `map-<이름>.md`). 하나만 재려면 `--tests "*ChillMapBench"`처럼 고릅니다.
 
 ```shell
 ./gradlew bench -Pbench.label=<이름>
