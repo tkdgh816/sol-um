@@ -284,6 +284,15 @@ button.chip[aria-pressed=true] .eldot { box-shadow: 0 0 0 1.5px currentColor; }
 .recbtn { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; text-align: left; font-weight: 700; box-shadow: 0 8px 20px -10px var(--accent), inset 0 1px 0 rgb(255 255 255 / .18); }
 .agree { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 2px 12px; border-radius: var(--pill); font-size: .88rem; }
 .agree[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); }
+/* 반복 듣기. 켠 버튼은 강조색으로 칠하고, 반복 중에는 재생 막대 아래에 범위를 띄웁니다 */
+.loopicon { display: inline-flex; }
+.loopicon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.looptoggle { display: inline-flex; align-items: center; gap: 5px; }
+.looptoggle[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.focushead .looptoggle { align-self: center; margin-left: auto; }
+.loopbar { display: flex; align-items: center; gap: 8px; width: fit-content; margin: 10px 0 0; padding: 3px 6px 3px 12px; border-radius: var(--pill); background: var(--hero-ink); color: var(--hero); font-size: .82rem; }
+.loopoff { min-height: 0; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; font-size: .8rem; line-height: 1; }
+.loopoff:hover:not(:disabled) { background: color-mix(in srgb, currentColor 18%, transparent); }
 .heart { display: inline-flex; }
 .heart svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 .agree[aria-pressed=true] .heart svg { fill: var(--accent); stroke: var(--accent); }

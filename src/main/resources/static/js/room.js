@@ -24,7 +24,6 @@ let filter = '';
 let duration = 1;
 let playerDuration = 0;
 let playhead = null;
-/** 필터에서 요소를 고를 때 함께 쓰는 감정입니다. */
 /**
  * 감상을 보고 있는 곳. 봉우리나 구간 카드로 고르면 kind는 'segment', at은 구간의 대표 시점입니다.
  * 재생 막대나 지도의 빈 곳으로 고르면 kind는 'position', at은 그 위치이고 앞뒤 NEAR_MS의 감상을 봅니다.
@@ -37,6 +36,8 @@ const ICON_PLAY = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v1
 const ICON_PAUSE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>';
 /** 공감 버튼의 하트입니다. 공감하지 않았으면 선만, 공감했으면 속을 채웁니다(app.css의 .agree). */
 const ICON_HEART = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.5S2 9.8 2 5.8A3 3 0 0 1 8 4a3 3 0 0 1 6 1.8c0 4-6 7.7-6 7.7z"/></svg>';
+/** 반복 버튼의 돌아가는 화살표입니다. 선으로 그립니다(app.css의 .loopicon). */
+const ICON_LOOP = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 0 1 9.4-3.9L13.5 5.7M13.5 2v3.7H9.8M13.5 8a5.5 5.5 0 0 1-9.4 3.9L2.5 10.3M2.5 14v-3.7h3.7"/></svg>';
 /** 지도 곡선의 바닥과 가장 높은 봉우리의 높이입니다. 그림 높이를 100으로 본 값입니다. */
 const CURVE_BASE = 94;
 const CURVE_TOP = 16;
@@ -78,8 +79,7 @@ const player = new RoomPlayer({
     $('unplayable').hidden = !player.failed;
     $('hint').hidden = player.failed;
     $('play').disabled = !player.ready || player.failed;
-    $('play').innerHTML = player.isPlaying() ? ICON_PAUSE : ICON_PLAY;
-    $('play').setAttribute('aria-label', player.isPlaying() ? '일시정지' : '재생');
+    renderPlay();
     $('hint').textContent = !player.ready || [-1, 5].includes(player.state)
       ? '곡을 재생하면 소름을 남길 수 있어요' : '기억하고 싶은 순간에 소름을 남겨 보세요';
     renderTimeline();
@@ -88,10 +88,163 @@ const player = new RoomPlayer({
   onError: () => {},
 });
 
+/** 반복 사이에 잠깐 멈춘 동안은 사용자가 멈춘 것이 아니므로 계속 재생 중으로 보여 줍니다. */
+function renderPlay() {
+  const playing = player.isPlaying() || loop?.phase === 'gap';
+  $('play').innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
+  $('play').setAttribute('aria-label', playing ? '일시정지' : '재생');
+}
+
+/** 위치를 옮깁니다. 반복 범위 밖으로 옮기면 다른 곳을 듣겠다는 뜻이므로 반복을 끕니다. */
 function moveTo(ms) {
+  if (loop && (ms < loop.fromMs || ms > loop.toMs)) stopLoop();
   startAt = ms;
   player.moveTo(ms);
 }
+
+// ---------- 반복 듣기
+
+/**
+ * 기준 시점의 앞뒤 LOOP_HALF_MS를 반복합니다. 기준은 구간이면 가운데, 대목이면 고른 위치, 내 소름이면 그 위치입니다.
+ * 구간은 서버(SegmentGrouper.WINDOW_MS)에서 4초 폭을 넘지 않게 묶으므로, 가운데의 앞뒤 4초에 구간 전체와 앞뒤 2초 이상이 들어갑니다.
+ * 묶는 폭을 늘리면 이 값도 함께 봐야 합니다.
+ */
+const LOOP_HALF_MS = 4000;
+/** 범위 끝에서 줄이고 처음에서 키우는 시간입니다. 길면 짧은 범위에서 정작 들으려던 대목이 작게 들립니다. */
+const FADE_OUT_MS = 500;
+const FADE_IN_MS = 500;
+/** 한 번 돌고 다음 반복을 시작하기 전에 멈춰 두는 시간입니다. 귀가 ‘다시 처음’임을 알아채게 합니다. */
+const LOOP_GAP_MS = 500;
+/**
+ * 반복 중인 범위. source는 켠 곳('segment' | 'position' | 'chill'), key는 그 대상(구간의 대표 시점, 고른 위치, 소름의 key)입니다.
+ * volume은 사용자의 볼륨이고 페이드는 이 값까지만 키웁니다.
+ * phase는 seek(처음에서 재생되기를 기다림) → in → play → out → gap(멈추고 처음으로 옮겨 둔 채 기다림) → seek를 돕니다.
+ */
+let loop = null;
+
+const loopRange = centerMs => ({
+  fromMs: Math.max(0, centerMs - LOOP_HALF_MS),
+  toMs: playerDuration ? Math.min(playerDuration, centerMs + LOOP_HALF_MS) : centerMs + LOOP_HALF_MS,
+});
+const isLoop = (source, key) => loop?.source === source && loop.key === key;
+
+function toggleLoop(source, key, centerMs) {
+  if (isLoop(source, key)) {
+    stopLoop();
+    return;
+  }
+  if (!player.ready || player.failed) {
+    toast('곡을 불러온 뒤에 반복할 수 있어요');
+    return;
+  }
+  if (loop) stopLoop();
+  loop = { ...loopRange(centerMs), source, key, volume: player.volume(), phase: 'seek', fadeAt: 0 };
+  // 처음 시작할 때도 작게 시작해 키웁니다.
+  player.setVolume(0);
+  moveTo(loop.fromMs);
+  if (!player.isPlaying()) player.play();
+  syncLoop();
+}
+
+/** 반복을 끕니다. 페이드 중이었다면 볼륨을 사용자의 값으로 돌려놓습니다. 반복을 끄는 길은 모두 여기를 지납니다. */
+function stopLoop() {
+  if (!loop) return;
+  if (loop.phase !== 'play') player.setVolume(loop.volume);
+  // 반복 사이에 멈춰 있었다면 사용자가 멈춘 것이 아니므로 이어서 재생합니다.
+  const gap = loop.phase === 'gap';
+  loop = null;
+  if (gap) player.play();
+  renderPlay();
+  syncLoop();
+}
+
+/**
+ * 반복 버튼의 눌림과 반복 중 표시를 맞춥니다. 내 소름에서 감상을 쓰는 중일 수 있으므로 목록을 다시 그리지 않고 버튼만 바꿉니다.
+ */
+function syncLoop() {
+  for (const button of document.querySelectorAll('.looptoggle')) {
+    button.setAttribute('aria-pressed', String(button.dataset.loop === (loop && `${loop.source}:${loop.key}`)));
+  }
+  $('loopbar').hidden = !loop;
+  $('loopbar').replaceChildren(...(loop ? [
+    el('span', { class: 'loopicon', innerHTML: ICON_LOOP }),
+    el('span', { class: 'mono' }, `${time(loop.fromMs)}–${time(loop.toMs)}`),
+    el('span', {}, '반복 중'),
+    el('button', { type: 'button', class: 'loopoff', 'aria-label': '반복 끄기', onclick: stopLoop }, '✕'),
+  ] : []));
+}
+
+/** 반복 버튼입니다. text가 없으면 화살표만 보입니다. */
+function loopToggle(source, key, centerMs, text) {
+  const range = loopRange(centerMs);
+  const label = `${time(range.fromMs)}–${time(range.toMs)} 반복`;
+  return el('button', {
+    type: 'button', class: 'looptoggle small', 'data-loop': `${source}:${key}`, 'aria-pressed': String(isLoop(source, key)),
+    title: label, 'aria-label': label, onclick: () => toggleLoop(source, key, centerMs),
+  }, el('span', { class: 'loopicon', innerHTML: ICON_LOOP }), text);
+}
+
+/**
+ * 반복 범위 끝에 가까워지면 줄이고, 처음으로 옮긴 뒤 다시 재생되면 키웁니다.
+ * 재생 위치를 넉넉히 넘거나 앞서면 YouTube 화면의 조작으로 옮긴 것이므로 반복을 끕니다.
+ */
+function loopTick() {
+  if (!loop) return;
+  if (loop.phase === 'gap') {
+    if (performance.now() - loop.fadeAt >= LOOP_GAP_MS) {
+      loop.phase = 'seek';
+      player.play();
+      renderPlay();
+    }
+    return;
+  }
+  const ended = player.isEnded();
+  if (!player.isPlaying() && !ended) {
+    // 페이드 중에 멈추면 소리를 돌려놓고, 다시 재생하면 그대로 이어 듣습니다.
+    if (player.isPaused() && (loop.phase === 'in' || loop.phase === 'out')) {
+      player.setVolume(loop.volume);
+      loop.phase = 'play';
+    }
+    return;
+  }
+  if (loop.phase === 'seek') {
+    if (player.target !== null || !player.isPlaying()) return;
+    loop.phase = 'in';
+    loop.fadeAt = performance.now();
+  }
+  const ms = player.positionMs();
+  // 플레이어는 옮긴 곳에서 1.5초 안쪽에 자리 잡으면 다 옮긴 것으로 보므로, 그보다 넉넉히 둡니다.
+  if (!ended && (ms < loop.fromMs - 2000 || ms > loop.toMs + 2000)) {
+    stopLoop();
+    return;
+  }
+  const now = performance.now();
+  if (loop.phase === 'in') {
+    const k = Math.min(1, (now - loop.fadeAt) / FADE_IN_MS);
+    player.setVolume(loop.volume * k);
+    if (k === 1) loop.phase = 'play';
+  } else if (loop.phase === 'play') {
+    // 반복 중에 사용자가 볼륨을 바꾸면 그 값을 따릅니다.
+    if (!player.isMuted()) loop.volume = player.volume();
+    if (ended || ms >= loop.toMs - FADE_OUT_MS) {
+      loop.phase = 'out';
+      loop.fadeAt = now;
+    }
+  }
+  if (loop.phase === 'out') {
+    const k = Math.min(1, (now - loop.fadeAt) / FADE_OUT_MS);
+    player.setVolume(loop.volume * (1 - k));
+    // 다 줄였으면 멈추고 처음으로 옮겨 둔 채 LOOP_GAP_MS를 기다립니다. 옮기는 동안의 버퍼링도 이 틈에 묻힙니다.
+    if (k === 1 || ended || ms >= loop.toMs) {
+      player.pause();
+      player.moveTo(loop.fromMs);
+      loop.phase = 'gap';
+      loop.fadeAt = now;
+    }
+  }
+}
+// 0.25초마다 도는 tick으로는 페이드가 거칠어서 따로 촘촘하게 봅니다.
+setInterval(loopTick, 50);
 
 /** 내 소름은 듣는 곳의 버튼으로 펴고 접습니다. */
 function openMine(open) {
@@ -110,14 +263,34 @@ function showMine() {
 }
 
 $('play').innerHTML = ICON_PLAY;
-$('play').addEventListener('click', () => player.toggle());
+$('play').addEventListener('click', () => {
+  // 반복 사이에 멈춘 동안 누르면 일시정지로 봅니다. 다시 누르면 반복의 처음부터 작게 시작해 키웁니다.
+  if (loop?.phase === 'gap') {
+    loop.phase = 'seek';
+    renderPlay();
+  } else {
+    player.toggle();
+  }
+});
 $('seek').addEventListener('input', () => { seeking = true; });
 $('seek').addEventListener('change', () => {
   seeking = false;
   if (playerDuration) listenFrom(Math.floor($('seek').value / 1000 * playerDuration));
 });
 
-// 소름은 S로 남기고, 스페이스는 다른 플레이어처럼 재생과 정지를 맡깁니다.
+/** R은 반복 중이면 끄고, 아니면 감상을 보고 있는 구간이나 대목을 반복합니다. */
+function loopFocus() {
+  if (loop) {
+    stopLoop();
+  } else if (focus?.kind === 'position') {
+    toggleLoop('position', focus.at, focus.at);
+  } else if (focus?.kind === 'segment') {
+    const s = map.segments.find(x => x.startMs === focus.at);
+    if (s) toggleLoop('segment', s.startMs, (s.startMs + s.endMs) / 2);
+  }
+}
+
+// 소름은 S로 남기고, 스페이스는 다른 플레이어처럼 재생과 정지를 맡깁니다. R은 반복을 켜고 끕니다.
 // S는 한글 입력 상태에서도 같은 자리의 키로 알아보도록 e.code로 봅니다. 글을 쓰는 중에는 둘 다 쓰지 않습니다.
 // 버튼이나 링크에 포커스가 있으면 스페이스는 그 버튼을 누르는 브라우저 동작으로 둡니다.
 addEventListener('keydown', e => {
@@ -126,6 +299,9 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyS') {
     e.preventDefault();
     $('chill').click();
+  } else if (e.code === 'KeyR') {
+    e.preventDefault();
+    loopFocus();
   } else if (e.code === 'Space' && !e.target.closest?.('button, a')) {
     e.preventDefault();
     $('play').click();
@@ -373,15 +549,18 @@ function chillCard(chill) {
   const listen = el('button', {
     type: 'button', class: 'time', onclick: () => listenFrom(chill.positionMs), 'aria-label': `${time(chill.positionMs)}부터 듣기`,
   }, time(chill.positionMs));
+  // 감상을 쓰는 동안 손을 입력칸에 둔 채 그 대목을 계속 들을 수 있게 합니다.
+  const repeat = loopToggle('chill', chill.key, chill.positionMs);
   const remove = el('button', { type: 'button', class: 'plain small', onclick: () => removeChill(chill) }, '삭제');
   if (chill.unsaved) {
     return el('article', { class: 'card' }, el('div', { class: 'line' },
-      listen, el('span', { class: 'badge warn' }, '저장 대기'), el('span', { class: 'soft grow' }, '아직 저장하지 못했어요'), remove));
+      listen, repeat, el('span', { class: 'badge warn' }, '저장 대기'), el('span', { class: 'soft grow' }, '아직 저장하지 못했어요'), remove));
   }
   const isOpen = selected === chill.key && !chill.before;
   return el('article', { class: isOpen ? 'card open' : 'card' },
     el('div', { class: 'line' },
       listen,
+      repeat,
       chill.before && el('span', { class: 'badge' }, '로그인 전'),
       // 펼치면 아래 포인트 고르기에 같은 포인트가 표시되므로 줄에서는 뺍니다.
       el('span', { class: 'grow chips' }, !isOpen && chill.points?.map(chip)),
@@ -876,6 +1055,8 @@ function settleFocus() {
 
 /** 구간을 골라 그 감상을 봅니다. seek이면 그 위치로 옮깁니다. */
 function focusSegment(at, seek) {
+  // 구간이나 대목에서 켠 반복은 보던 곳을 따라갑니다. 다른 곳으로 넘어가면 끕니다. 내 소름의 반복은 그대로 둡니다.
+  if (loop && loop.source !== 'chill' && !isLoop('segment', at)) stopLoop();
   focus = { kind: 'segment', at };
   reporting = null;
   reading = false;
@@ -893,6 +1074,7 @@ function listenFrom(ms) {
 
 /** 고른 위치 앞뒤의 감상을 읽어 봅니다. 구간 안이어도 구간 전체가 아니라 그 대목의 감상만 봅니다. */
 function focusAt(ms) {
+  if (loop && loop.source !== 'chill' && !isLoop('position', ms)) stopLoop();
   focus = { kind: 'position', at: ms };
   reporting = null;
   reading = false;
@@ -1038,7 +1220,8 @@ function renderMap() {
     $('map').replaceChildren(...fill(
       el('div', { class: 'focushead' },
         el('button', { type: 'button', class: 'bigtime', onclick: () => moveTo(position), 'aria-label': `${time(position)}부터 듣기` }, time(position)),
-        el('small', {}, `앞뒤 3초의 감상 ${list.length}편`)),
+        el('small', {}, `앞뒤 3초의 감상 ${list.length}편`),
+        loopToggle('position', position, position, '반복')),
       list.length ? impressionList(list.slice(0, SHOWN))
         : el('p', { class: 'empty' }, `${time(position)} 앞뒤 3초에는 아직 감상이 없어요. 이전·다음 버튼으로 가까운 구간을 볼 수 있어요`),
       (list.length > SHOWN || around) && el('div', { class: 'focusacts' },
@@ -1057,7 +1240,9 @@ function renderMap() {
     $('map').replaceChildren(...fill(
       el('div', { class: 'focushead' },
         el('button', { type: 'button', class: 'bigtime', onclick: () => moveTo(s.startMs), 'aria-label': `${time(s.startMs)}부터 듣기` }, time(s.startMs)),
-        el('small', {}, `포인트를 남긴 사람 ${s.participants}명 · 감상 ${s.impressionCount}편`)),
+        el('small', {}, `포인트를 남긴 사람 ${s.participants}명 · 감상 ${s.impressionCount}편`),
+        // 화면의 시각은 누르면 들리는 구간 시작이고, 반복은 구간 가운데를 기준으로 합니다.
+        loopToggle('segment', s.startMs, (s.startMs + s.endMs) / 2, '반복')),
       impressionList(s.preview.slice(0, SHOWN)),
       el('div', { class: 'focusacts' },
         s.impressionCount > Math.min(s.preview.length, SHOWN) && el('button', {

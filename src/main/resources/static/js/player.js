@@ -1,3 +1,4 @@
+const ENDED = 0;
 const PLAYING = 1;
 const PAUSED = 2;
 const BUFFERING = 3;
@@ -92,6 +93,34 @@ export class RoomPlayer {
 
   isPlaying() {
     return this.state === PLAYING;
+  }
+
+  isEnded() {
+    return this.state === ENDED;
+  }
+
+  play() {
+    if (!this.ready || this.failed) return;
+    this.yt.playVideo();
+  }
+
+  pause() {
+    if (!this.ready || this.failed) return;
+    this.yt.pauseVideo();
+  }
+
+  /** 반복의 페이드에 씁니다. 0~100이고, 음소거 중에는 바꾸지 않습니다. iOS에서는 페이지가 볼륨을 바꿀 수 없어 무시됩니다. */
+  volume() {
+    return this.ready ? this.yt.getVolume() : 100;
+  }
+
+  setVolume(value) {
+    if (!this.ready || this.yt.isMuted()) return;
+    this.yt.setVolume(Math.round(Math.min(100, Math.max(0, value))));
+  }
+
+  isMuted() {
+    return this.ready && this.yt.isMuted();
   }
 
   /** 화면의 재생 버튼으로 재생하거나 멈춥니다. */
